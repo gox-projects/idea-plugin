@@ -37,6 +37,18 @@ GoX（`.gx`）语言的 IntelliJ 插件。基于 [LSP4IJ](https://github.com/red
 # 产物在 build/distributions/gox-idea-plugin-<version>.zip
 ```
 
+### 自动化测试
+```bash
+./gradlew test       # 客户端接线测试（见下）
+```
+共 10 项，覆盖：`.gx` 文件类型/语言注册、LSP4IJ 的 `server`/`languageMapping` 扩展点声明、
+`sinceBuild=251` 校验，以及 gox-lsp 可执行文件发现的全部路径（显式配置/PATH/常见位置/
+无效路径回退/不可执行文件/找不到）。
+
+> 语言服务器本身的能力测试（诊断/补全/跳转/Hover/签名/rename 的真实进程往返）在
+> `gox-core` 仓：一条命令 `make lsp-test` 跑完全部单元测试 + 10 项端到端断言。
+> 建议改动任一仓后都跑一遍，问题在测试里暴露而不是装到 IDE 里才发现。
+
 ## 配置 gox-lsp
 
 插件需要 `gox-lsp` 可执行文件。构建方式（在 `gox-core` 仓）：
