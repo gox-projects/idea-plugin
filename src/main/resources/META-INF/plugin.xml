@@ -1,0 +1,52 @@
+<idea-plugin>
+    <id>io.gox.idea</id>
+    <name>GoX Language Support</name>
+    <vendor url="https://github.com/gox-projects/idea-plugin">gox-projects</vendor>
+
+    <description><![CDATA[
+        <p>GoX (<code>.gx</code>) language support powered by <code>gox-lsp</code>.</p>
+        <ul>
+          <li>Real-time diagnostics from the GX compiler</li>
+          <li>Code completion</li>
+          <li>Goto definition / find references / type definition / implementations</li>
+          <li>Hover documentation</li>
+          <li>Signature help, inlay hints, rename, formatting and more</li>
+        </ul>
+        <p>Requires a <code>gox-lsp</code> executable. Configure its path in
+        <b>Settings | Languages & Frameworks | GoX</b>, or let the plugin auto-detect it from PATH.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.redhat.devtools.lsp4ij</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- .gx 文件类型 -->
+        <fileType name="GoX"
+                  implementationClass="io.gox.idea.lang.GoxFileType"
+                  extensions="gx"
+                  language="GoX"
+                  fieldName="INSTANCE"/>
+        <!-- 设置页 -->
+        <projectConfigurable parentId="language"
+                             instance="io.gox.idea.lsp.GoxSettingsConfigurable"
+                             id="io.gox.idea.lsp.settings"
+                             displayName="GoX"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+        <!-- 语言服务器定义 -->
+        <server id="gox-lsp"
+                name="GoX Language Server"
+                factoryClass="io.gox.idea.lsp.GoxLanguageServerFactory">
+            <description><![CDATA[
+                GoX language server (gox-lsp), communicating over stdio JSON-RPC.
+                Provides diagnostics, completion, navigation, hover, signature help
+                and more for <code>.gx</code> files.
+            ]]></description>
+        </server>
+        <!-- 把 GoX 语言映射到 gox-lsp -->
+        <languageMapping language="GoX"
+                         serverId="gox-lsp"
+                         languageId="gx"/>
+    </extensions>
+</idea-plugin>
