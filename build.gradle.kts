@@ -31,6 +31,15 @@ dependencies {
         plugin("com.redhat.devtools.lsp4ij:0.30.1")
         testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
     }
+    // kotlin.test 断言（assertEquals/assertNull 等）
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
+}
+
+tasks.test {
+    useJUnit()
+    // 无头 CI 环境没有 X11；IDEA 平台测试需显式 headless，否则 AWT 初始化失败
+    systemProperty("java.awt.headless", "true")
 }
 
 intellijPlatform {
