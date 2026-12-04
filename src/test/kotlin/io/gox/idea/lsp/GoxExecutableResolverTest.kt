@@ -13,7 +13,12 @@ import kotlin.test.assertTrue
  */
 class GoxExecutableResolverTest {
 
-    private fun tempExe(dir: File, name: String = "gox-lsp"): File {
+    // Windows 下 gox-lsp 构建产物是 gox-lsp.exe，PATH/常见位置查找都带后缀；
+    // 测试夹具必须与实际平台一致，否则断言的是不存在的场景。
+    private fun exeName(): String =
+        if (File.separatorChar == '\\') "gox-lsp.exe" else "gox-lsp"
+
+    private fun tempExe(dir: File, name: String = exeName()): File {
         dir.mkdirs()
         val f = File(dir, name)
         f.writeText("#!/bin/sh\nexit 0\n")
@@ -62,7 +67,14 @@ class GoxExecutableResolverTest {
         val f = File(dir, "gox-lsp")
         f.writeText("not executable")
         f.setExecutable(false)
-        val found = GoxExecutableResolver.resolve(configured = f.absolutePath, pathEnv = dir.absolutePath)
+        // Windows 的 File.canExecute() 对任意普通文件都返回 true，
+        // 用「目录不是文件」验证同一个「非可执行文件被忽略」分支。
+        val configured = if (File.separatorChar == '\\') dir.absolutePath else f.absolutePath
+        val found = GoxExecutableResolver.resolve(
+            configured = configured,
+            pathEnv = createTempDir().absolutePath,
+            home = createTempDir().absolutePath
+        )
         assertNull(found)
     }
 

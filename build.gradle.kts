@@ -29,6 +29,19 @@ kotlin {
     jvmToolchain(21)
 }
 
+// 本地用 WebStorm 运行时当平台时没有 testFramework 依赖，平台级测试
+// （GoxRegistrationTest : BasePlatformTestCase）无法编译。验收套件里的纯 JUnit
+// 用例覆盖了同样的接线断言（GoxExtensionPointSpecTest），CI 仍跑全量平台测试。
+sourceSets {
+    test {
+        kotlin {
+            if (localPlatform != null) {
+                exclude("io/gox/idea/GoxRegistrationTest.kt")
+            }
+        }
+    }
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
@@ -42,6 +55,10 @@ dependencies {
             // 官方内置 LSP API（com.intellij.modules.lsp）仅随商业 IDE 提供。
             // 用它替代 LSP4IJ，彻底去掉第三方插件依赖；最低 2025.2.1 才带该模块。
             intellijIdeaUltimate("2025.2.1")
+        }
+        if (localPlatform == null) {
+            // CI 完整平台带测试框架；本地 WebStorm 只有运行时，解析 testFramework
+            // 会因缺少模块描述而失败——本地跑纯 JUnit 测试不需要它。
             testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
         }
     }

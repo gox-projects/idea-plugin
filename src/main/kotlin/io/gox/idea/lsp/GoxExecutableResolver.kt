@@ -26,13 +26,14 @@ object GoxExecutableResolver {
         // 2. PATH
         findOnPath("gox-lsp", pathEnv)?.let { return it }
 
-        // 3. 常见安装位置
+        // 3. 常见安装位置（Windows 上可执行文件带 .exe，与 PATH 查找保持一致）
+        val exeName = if (File.separatorChar == '\\') "gox-lsp.exe" else "gox-lsp"
         val candidates = listOf(
-            "$home/.gox/bin/gox-lsp",
-            "$home/.gox/gox-lsp",
-            "$home/.local/bin/gox-lsp",
-            "/usr/local/bin/gox-lsp",
-            "/usr/bin/gox-lsp"
+            "$home/.gox/bin/$exeName",
+            "$home/.gox/$exeName",
+            "$home/.local/bin/$exeName",
+            "/usr/local/bin/$exeName",
+            "/usr/bin/$exeName"
         )
         return candidates.map(::File).firstOrNull { it.isFile && it.canExecute() }?.absolutePath
     }
