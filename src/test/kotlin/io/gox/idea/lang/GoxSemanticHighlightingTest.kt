@@ -56,8 +56,29 @@ class GoxSemanticHighlightingTest {
 
     @Test
     fun `type names after type keyword are classified as type`() {
-        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf("type Point struct { X int }", "Point"))
-        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf("pub enum color { red }", "color"))
+        assertEquals(GoxSyntaxHighlighter.STRUCT_NAME, typeOf("type Point struct { X int }", "Point"))
+        assertEquals(GoxSyntaxHighlighter.TYPE_DECL, typeOf("type Status int", "Status"))
+        assertEquals(GoxSyntaxHighlighter.ENUM_NAME, typeOf("pub enum color { red }", "color"))
+    }
+
+    @Test
+    fun `struct type declaration alias and enum name are distinct colors`() {
+        val src = "type Point struct { X int }; type Status int; pub enum color { red }"
+        assertEquals(GoxSyntaxHighlighter.STRUCT_NAME, typeOf(src, "Point"))
+        assertEquals(GoxSyntaxHighlighter.TYPE_DECL, typeOf(src, "Status"))
+        assertEquals(GoxSyntaxHighlighter.ENUM_NAME, typeOf(src, "color"))
+        assertEquals(GoxSyntaxHighlighter.ENUM_MEMBER, typeOf(src, "red"))
+    }
+
+    @Test
+    fun `jsx tag and attribute are classified separately`() {
+        val src = "return <div class=\"stat\" id={label()}><span>{value()}</span></div>"
+        assertEquals(GoxSyntaxHighlighter.JSX_TAG, typeOf(src, "div"))
+        assertEquals(GoxSyntaxHighlighter.JSX_TAG, typeOf(src, "span"))
+        assertEquals(GoxSyntaxHighlighter.JSX_ATTRIBUTE, typeOf(src, "class"))
+        assertEquals(GoxSyntaxHighlighter.JSX_ATTRIBUTE, typeOf(src, "id"))
+        assertEquals(GoxSyntaxHighlighter.FUNCTION_CALL, typeOf(src, "label"))
+        assertEquals(GoxSyntaxHighlighter.FUNCTION_CALL, typeOf(src, "value"))
     }
 
     @Test
@@ -111,10 +132,15 @@ class GoxSemanticHighlightingTest {
             GoxSyntaxHighlighter.FUNCTION_DECL,
             GoxSyntaxHighlighter.FUNCTION_CALL,
             GoxSyntaxHighlighter.TYPE_NAME,
+            GoxSyntaxHighlighter.STRUCT_NAME,
+            GoxSyntaxHighlighter.TYPE_DECL,
+            GoxSyntaxHighlighter.ENUM_NAME,
             GoxSyntaxHighlighter.ENUM_MEMBER,
+            GoxSyntaxHighlighter.JSX_TAG,
+            GoxSyntaxHighlighter.JSX_ATTRIBUTE,
             GoxSyntaxHighlighter.IDENTIFIER,
         ).map { hi.getTokenHighlights(it).single() }
-        assertEquals("函数声明/调用/类型/枚举/标识符应五色各异", 5, keys.toSet().size)
+        assertEquals("方法/变量/结构体/类型/枚举/JSX 应各自独立配色", keys.size, keys.toSet().size)
     }
 
     @Test

@@ -49,12 +49,13 @@ class GoxSpecHighlightingTest {
         Case("§2 enum 三种底层类型", "pub enum method string { get = \"GET\", post = \"POST\" }", listOf(
             "pub" to GoxSyntaxHighlighter.KEYWORD,
             "enum" to GoxSyntaxHighlighter.KEYWORD,
-            "method" to GoxSyntaxHighlighter.TYPE_NAME,
+            "method" to GoxSyntaxHighlighter.ENUM_NAME,
             "\"GET\"" to GoxSyntaxHighlighter.STRING,
         )),
         Case("§3 JSX 属性/文本/插值", "<div class=\"box\" id={name}>Hello, {name}!</div>", listOf(
-            "div" to GoxSyntaxHighlighter.IDENTIFIER,
-            "class" to GoxSyntaxHighlighter.IDENTIFIER,
+            "div" to GoxSyntaxHighlighter.JSX_TAG,
+            "class" to GoxSyntaxHighlighter.JSX_ATTRIBUTE,
+            "id" to GoxSyntaxHighlighter.JSX_ATTRIBUTE,
             "\"box\"" to GoxSyntaxHighlighter.STRING,
             "name" to GoxSyntaxHighlighter.IDENTIFIER,
         )),
@@ -71,10 +72,10 @@ class GoxSpecHighlightingTest {
         Case("§3 条件分支块", "if visible { <Loading/> } else if failed { <Error/> } else { <Content/> }", listOf(
             "if" to GoxSyntaxHighlighter.KEYWORD,
             "else" to GoxSyntaxHighlighter.KEYWORD,
-            "Loading" to GoxSyntaxHighlighter.TYPE_NAME,
+            "Loading" to GoxSyntaxHighlighter.JSX_TAG,
         )),
         Case("§3 事件 handler", "<button onClick={() => inc()}>go</button>", listOf(
-            "onClick" to GoxSyntaxHighlighter.IDENTIFIER,
+            "onClick" to GoxSyntaxHighlighter.JSX_ATTRIBUTE,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
             "inc" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
@@ -84,8 +85,8 @@ class GoxSpecHighlightingTest {
             "measure" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
         Case("§3.2 For 列表", "<For each={xs}>{(item) => <b>{item}</b>}</For>", listOf(
-            "For" to GoxSyntaxHighlighter.TYPE_NAME,
-            "each" to GoxSyntaxHighlighter.IDENTIFIER,
+            "For" to GoxSyntaxHighlighter.JSX_TAG,
+            "each" to GoxSyntaxHighlighter.JSX_ATTRIBUTE,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
         )),
         Case("§4 外部符号真实拼写", "http.NewRequest(...); r.URL; http.StatusOK", listOf(

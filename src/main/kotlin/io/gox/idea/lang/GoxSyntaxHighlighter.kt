@@ -44,7 +44,12 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         val FUNCTION_DECL = IElementType("GX_FUNCTION_DECL", GoxLanguage.INSTANCE)
         val FUNCTION_CALL = IElementType("GX_FUNCTION_CALL", GoxLanguage.INSTANCE)
         val TYPE_NAME = IElementType("GX_TYPE_NAME", GoxLanguage.INSTANCE)
+        val STRUCT_NAME = IElementType("GX_STRUCT_NAME", GoxLanguage.INSTANCE)
+        val TYPE_DECL = IElementType("GX_TYPE_DECL", GoxLanguage.INSTANCE)
+        val ENUM_NAME = IElementType("GX_ENUM_NAME", GoxLanguage.INSTANCE)
         val ENUM_MEMBER = IElementType("GX_ENUM_MEMBER", GoxLanguage.INSTANCE)
+        val JSX_TAG = IElementType("GX_JSX_TAG", GoxLanguage.INSTANCE)
+        val JSX_ATTRIBUTE = IElementType("GX_JSX_ATTRIBUTE", GoxLanguage.INSTANCE)
 
         // ---- 属性 key：基础类型跟随主题默认配色 ----
         private fun key(name: String, fallback: TextAttributesKey) =
@@ -70,10 +75,16 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
                 TextAttributes(JBColor(Color(light), Color(dark)), null, null, null, Font.PLAIN)
             )
 
-        val FUNCTION_DECL_KEY = coloredKey("GX_FUNCTION_DECL", 0x0550AE, 0x79C0FF)  // 蓝
-        val FUNCTION_CALL_KEY = coloredKey("GX_FUNCTION_CALL", 0x8250DF, 0xD2A8FF)  // 紫
-        val TYPE_NAME_KEY = coloredKey("GX_TYPE_NAME", 0x1A7F37, 0x7EE787)          // 绿
-        val ENUM_MEMBER_KEY = coloredKey("GX_ENUM_MEMBER", 0x9A6700, 0xE3B341)      // 橙棕
+        val FUNCTION_DECL_KEY = coloredKey("GX_FUNCTION_DECL", 0x0550AE, 0x79C0FF)  // 蓝：函数/方法声明
+        val FUNCTION_CALL_KEY = coloredKey("GX_FUNCTION_CALL", 0x8250DF, 0xD2A8FF)  // 紫：函数/方法调用
+        val TYPE_NAME_KEY = coloredKey("GX_TYPE_NAME", 0x1A7F37, 0x7EE787)          // 绿：类型引用/大写名
+        val STRUCT_NAME_KEY = coloredKey("GX_STRUCT_NAME", 0x0F766E, 0x2DD4BF)      // 青：结构体名
+        val TYPE_DECL_KEY = coloredKey("GX_TYPE_DECL", 0x0E7490, 0x67E8F9)          // 浅青：类型声明别名
+        val ENUM_NAME_KEY = coloredKey("GX_ENUM_NAME", 0x7E30A1, 0xDDB0F5)          // 紫粉：枚举名
+        val ENUM_MEMBER_KEY = coloredKey("GX_ENUM_MEMBER", 0x9A6700, 0xE3B341)      // 橙棕：枚举成员
+        val JSX_TAG_KEY = coloredKey("GX_JSX_TAG", 0xB91C1C, 0xFCA5A5)              // 红：JSX 标签
+        val JSX_ATTRIBUTE_KEY = coloredKey("GX_JSX_ATTRIBUTE", 0x1D4ED8, 0x93C5FD)  // 蓝：JSX 属性
+        // 三种括号保留独立色（纯词法判定，零成本；用户说卡可去掉，但这里不产生卡顿）
         val PAREN_KEY = coloredKey("GX_PAREN", 0x0F766E, 0x5EEAD4)                  // 青
         val BRACE_KEY = coloredKey("GX_BRACE", 0xB45309, 0xFBBF24)                  // 琥珀
         val BRACKET_KEY = coloredKey("GX_BRACKET", 0xBE185D, 0xF9A8D4)              // 粉
@@ -95,7 +106,12 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
             FUNCTION_DECL to arrayOf(FUNCTION_DECL_KEY),
             FUNCTION_CALL to arrayOf(FUNCTION_CALL_KEY),
             TYPE_NAME to arrayOf(TYPE_NAME_KEY),
+            STRUCT_NAME to arrayOf(STRUCT_NAME_KEY),
+            TYPE_DECL to arrayOf(TYPE_DECL_KEY),
+            ENUM_NAME to arrayOf(ENUM_NAME_KEY),
             ENUM_MEMBER to arrayOf(ENUM_MEMBER_KEY),
+            JSX_TAG to arrayOf(JSX_TAG_KEY),
+            JSX_ATTRIBUTE to arrayOf(JSX_ATTRIBUTE_KEY),
         )
 
         val KEYWORDS: Set<String> = setOf(

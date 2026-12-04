@@ -33,6 +33,8 @@ class GoxLexer : LexerBase() {
     private var tokenType: IElementType? = null
     private var pos = 0
     private var lexState = STATE_NORMAL
+    // start() 时一次性预扫描得到的 enum 体区间；避免每个标识符都回溯到文件头（O(n²) 卡顿）。
+    private var enumBodies: List<IntRange> = emptyList()
 
     override fun start(buffer: CharSequence, startOffset: Int, endOffset: Int, initialState: Int) {
         this.buffer = buffer
@@ -41,6 +43,7 @@ class GoxLexer : LexerBase() {
         this.tokenStart = startOffset
         this.tokenEnd = startOffset
         this.tokenType = null
+        this.enumBodies = computeEnumBodies(buffer, endOffset)
         // undo 自愈：用户输入未闭合模板（`abc${）时 lexState 会停留在 TEMPLATE/INTERP，
         // IntelliJ 把这个 state 缓存起来；用户 undo 后文档已恢复干净，但增量重词法
         // 仍从编辑点用旧 state 重扫，导致后续整段代码被吞成一个 STRING token（高亮错乱）。
@@ -166,16 +169,31 @@ class GoxLexer : LexerBase() {
     private fun scanIdentifier(): IElementType {
         while (pos < bufferEnd && (buffer[pos].isLetterOrDigit() || buffer[pos] == '_')) pos++
         val word = buffer.subSequence(tokenStart, pos).toString()
+        val prev = previousWord(tokenStart)
         return when {
             word in GoxSyntaxHighlighter.KEYWORDS -> GoxSyntaxHighlighter.KEYWORD
             word in GoxSyntaxHighlighter.CONSTANTS -> GoxSyntaxHighlighter.CONSTANT
-            previousWord(tokenStart) == "func" -> GoxSyntaxHighlighter.FUNCTION_DECL
-            previousWord(tokenStart) in TYPE_INTRODUCERS -> GoxSyntaxHighlighter.TYPE_NAME
-            insideEnumBody(tokenStart) -> GoxSyntaxHighlighter.ENUM_MEMBER
+            prev == "func" -> GoxSyntaxHighlighter.FUNCTION_DECL
+            // type X struct{...} -> 结构体名；type X int / type X interface{} -> 类型声明名
+            prev == "type" -> if (nextWord(pos) == "struct") GoxSyntaxHighlighter.STRUCT_NAME
+                              else GoxSyntaxHighlighter.TYPE_DECL
+            prev == "enum" -> GoxSyntaxHighlighter.ENUM_NAME
+            isEnumMember(tokenStart) -> GoxSyntaxHighlighter.ENUM_MEMBER
+            isJsxContext(tokenStart) -> GoxSyntaxHighlighter.JSX_TAG
+            isJsxAttribute(pos) -> GoxSyntaxHighlighter.JSX_ATTRIBUTE
             nextNonWhitespace(pos) == '(' -> GoxSyntaxHighlighter.FUNCTION_CALL
             word[0].isUpperCase() -> GoxSyntaxHighlighter.TYPE_NAME
             else -> GoxSyntaxHighlighter.IDENTIFIER
         }
+    }
+
+    /** pos 之后跳过空白的第一个完整单词（用于判断 type X 后跟 struct / interface / 别名）。 */
+    private fun nextWord(from: Int): String? {
+        var p = from
+        while (p < bufferEnd && buffer[p].isWhitespace()) p++
+        val start = p
+        while (p < bufferEnd && (buffer[p].isLetterOrDigit() || buffer[p] == '_')) p++
+        return if (p > start) buffer.subSequence(start, p).toString() else null
     }
 
     /** 标识符后（跳过空白）的第一个字符；用于识别函数调用 `name(`。 */
@@ -195,41 +213,76 @@ class GoxLexer : LexerBase() {
     }
 
     /**
-     * 当前位置是否处于 `enum Name [type] { ... }` 的花括号内。
-     * 基于完整 buffer 向后回溯：跳过空白与标识符找到最近的 `{`，
-     * 再在该 `{` 前的一小段内倒序找 `enum` 关键字（不跨行/分号/花括号）。
-     * 不依赖缓存 state，增量重词法安全。
+     * 一次性预扫描整个 buffer，收集所有 `enum Name [type] { ... }` 的花括号区间。
+     * 替代旧的「每个标识符向后回溯到文件头」做法（那在大文件上是 O(n²) 卡顿源）。
+     * start() 时算一次，后续 isEnumMember 只做区间包含判断，O(区间数)。
      */
-    private fun insideEnumBody(at: Int): Boolean {
-        var i = at - 1
-        var braceDepth = 0
-        while (i >= 0) {
-            when (buffer[i]) {
-                '}' -> braceDepth++
-                '{' -> {
-                    if (braceDepth > 0) {
-                        braceDepth--
-                    } else {
-                        var j = i - 1
-                        var word = StringBuilder()
-                        var words = 0
-                        while (j >= 0 && words < 3) {
-                            val c = buffer[j]
-                            if (c == '\n' || c == ';' || c == '{' || c == '}') break
-                            if (c.isLetterOrDigit() || c == '_') {
-                                word.insert(0, c)
-                            } else if (word.isNotEmpty()) {
-                                if (word.toString() == "enum") return true
-                                word.setLength(0)
-                                words++
+    private fun computeEnumBodies(buf: CharSequence, end: Int): List<IntRange> {
+        val out = mutableListOf<IntRange>()
+        var i = 0
+        while (i < end) {
+            if (buf[i] == 'e' && i + 4 <= end && buf.subSequence(i, i + 4).toString() == "enum") {
+                var j = i + 4
+                while (j < end && buf[j] != '{' && buf[j] != '\n') j++
+                if (j < end && buf[j] == '{') {
+                    var depth = 0
+                    var k = j
+                    while (k < end) {
+                        when (buf[k]) {
+                            '{' -> depth++
+                            '}' -> {
+                                depth--
+                                if (depth == 0) { out.add(j..k); k++; break }
                             }
-                            j--
                         }
-                        return word.toString() == "enum"
+                        k++
                     }
+                    i = k
+                    continue
                 }
             }
-            i--
+            i++
+        }
+        return out
+    }
+
+    /** 当前 token 是否落在任一 enum 体的花括号区间内。 */
+    private fun isEnumMember(at: Int): Boolean = enumBodies.any { at in it }
+
+    /** JSX 标签名：前面紧邻 `<` 或 `</`（跳过空白）。 */
+    private fun isJsxContext(at: Int): Boolean {
+        var p = at - 1
+        while (p >= 0 && buffer[p].isWhitespace()) p--
+        if (p >= 0 && buffer[p] == '<') return true
+        if (p >= 0 && buffer[p] == '/') {
+            var q = p - 1
+            while (q >= 0 && buffer[q].isWhitespace()) q--
+            if (q >= 0 && buffer[q] == '<') return true
+        }
+        return false
+    }
+
+    /** JSX 属性名：后跟 `=` 或 `?=`（可选属性），且向后 2000 字符内最近的尖括号是未闭合的 `<`（开标签内）。 */
+    private fun isJsxAttribute(pos: Int): Boolean {
+        var after = pos
+        while (after < bufferEnd && buffer[after].isWhitespace()) after++
+        if (after >= bufferEnd) return false
+        if (buffer[after] == '?') { // 可选属性 attr?={expr}
+            after++
+            while (after < bufferEnd && buffer[after].isWhitespace()) after++
+        }
+        if (after >= bufferEnd || buffer[after] != '=') return false
+        var p = pos - 1
+        val limit = maxOf(0, pos - 2000)
+        while (p >= limit) {
+            val c = buffer[p]
+            if (c == '>') return false
+            if (c == '<') {
+                var q = p - 1
+                while (q >= 0 && buffer[q].isWhitespace()) q--
+                return q < 0 || buffer[q] != '/'
+            }
+            p--
         }
         return false
     }
