@@ -104,7 +104,16 @@ class GoxSpecHighlightingTest {
             "\"-\"" to GoxSyntaxHighlighter.STRING,
         )),
         Case("§6 模板字符串", "`hi \${name}, \${fmt.Sprint(x)}`", listOf(
-            "`hi \${name}, \${fmt.Sprint(x)}`" to GoxSyntaxHighlighter.STRING,
+            "name" to GoxSyntaxHighlighter.IDENTIFIER,
+            "fmt" to GoxSyntaxHighlighter.IDENTIFIER,
+            "Sprint" to GoxSyntaxHighlighter.IDENTIFIER,
+        )),
+        Case("§6 模板插值中的数字", "fmt.Println(`hello\${123}`)", listOf(
+            "Println" to GoxSyntaxHighlighter.IDENTIFIER,
+            "hello" to GoxSyntaxHighlighter.STRING,
+            "\${" to GoxSyntaxHighlighter.OPERATOR,
+            "123" to GoxSyntaxHighlighter.NUMBER,
+            "}" to GoxSyntaxHighlighter.OPERATOR,
         )),
         Case("§7 参数默认值", "func f(x int = 5) {}", listOf(
             "func" to GoxSyntaxHighlighter.KEYWORD,

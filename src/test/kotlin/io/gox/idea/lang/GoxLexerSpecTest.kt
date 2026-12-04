@@ -91,19 +91,70 @@ class GoxLexerSpecTest {
     // ---- 规范 §6 模板字符串 / Go raw string / 转义 ----
 
     @Test
-    fun `string literals including raw and template strings`() {
+    fun `plain string literals are single STRING tokens`() {
         val cases = listOf(
             "\"hello, gox!\"",
             "\"a\\\"b\"",              // 转义引号不能提前结束字符串
             "\'x\'",                    // rune literal
-            "`hello`",                  // raw string
-            "`hi \${name}, \${fmt.Sprint(x)}`", // 模板字符串
+            "`hello`",                  // 无插值的 raw string 仍是一个整体
         )
         for (src in cases) {
             val toks = lex(src)
             assertEquals("$src 应识别为单个 STRING: $toks", 1, toks.size)
             assertEquals("$src 应为 STRING", GoxSyntaxHighlighter.STRING, toks[0].second)
         }
+    }
+
+    @Test
+    fun `template interpolation is tokenized inside backticks`() {
+        val toks = lex("`hello\${123}`")
+        // 反引号整体要覆盖，但 ${...} 内部必须单独分类，123 才能按数字上色。
+        assertEquals("`hello\${123}` token 序列: $toks", 6, toks.size)
+        assertEquals(GoxSyntaxHighlighter.STRING, toks[0].second)   // 开引号
+        assertEquals("hello", toks[1].first)
+        assertEquals(GoxSyntaxHighlighter.STRING, toks[1].second)
+        assertEquals("\${", toks[2].first)
+        assertEquals(GoxSyntaxHighlighter.OPERATOR, toks[2].second)
+        assertEquals("123", toks[3].first)
+        assertEquals(GoxSyntaxHighlighter.NUMBER, toks[3].second)
+        assertEquals("}", toks[4].first)
+        assertEquals(GoxSyntaxHighlighter.OPERATOR, toks[4].second)
+        assertEquals(GoxSyntaxHighlighter.STRING, toks[5].second)   // 闭引号
+        assertTrue("模板串全文不得出现 BAD_CHARACTER: $toks", toks.none { it.second == TokenType.BAD_CHARACTER })
+    }
+
+    @Test
+    fun `template interpolation expression keeps identifier and call tokens`() {
+        val toks = lex("`hi \${name}, \${fmt.Sprint(x)}`")
+        assertTrue("name 应为 IDENTIFIER: $toks", toks.any { it.first == "name" && it.second == GoxSyntaxHighlighter.IDENTIFIER })
+        assertTrue("fmt 应为 IDENTIFIER: $toks", toks.any { it.first == "fmt" && it.second == GoxSyntaxHighlighter.IDENTIFIER })
+        assertTrue("Sprint 应为 IDENTIFIER: $toks", toks.any { it.first == "Sprint" && it.second == GoxSyntaxHighlighter.IDENTIFIER })
+        assertEquals("插值为 \${ / } 定界符，均应为 OPERATOR", 4, toks.count { it.second == GoxSyntaxHighlighter.OPERATOR && (it.first == "\${" || it.first == "}") })
+        assertTrue("模板串全文不得出现 BAD_CHARACTER: $toks", toks.none { it.second == TokenType.BAD_CHARACTER })
+    }
+
+    @Test
+    fun `template lexer state restores after interpolation for incremental lexing`() {
+        val src = "`a\${x}b`"
+        val lexer = GoxLexer()
+        lexer.start(src, 0, src.length, 0)
+        val first = mutableListOf<Pair<String, IElementType>>()
+        while (lexer.tokenType != null) {
+            val text = src.substring(lexer.tokenStart, lexer.tokenEnd)
+            first += text to lexer.tokenType!!
+            if (text == "x") break // 停在插值内部，带着插值 state 交给下一个 lexer
+            lexer.advance()
+        }
+        val state = lexer.state
+        assertTrue("插值内 state 应为插值状态，实际 $state", state >= 2)
+        val lexer2 = GoxLexer()
+        lexer2.start(src, lexer.tokenEnd, src.length, state)
+        val rest = mutableListOf<Pair<String, IElementType>>()
+        while (lexer2.tokenType != null) {
+            rest += src.substring(lexer2.tokenStart, lexer2.tokenEnd) to lexer2.tokenType!!
+            lexer2.advance()
+        }
+        assertTrue("增量重词法不得出现 BAD_CHARACTER: $rest", rest.none { it.second == TokenType.BAD_CHARACTER })
     }
 
     // ---- 注释：行注释吞到行尾、块注释跨行 ----

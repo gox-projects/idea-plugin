@@ -9,8 +9,20 @@ import com.intellij.psi.TokenType
  *
  * 只做词法分类，供 SyntaxHighlighter 上色；语义完全交给 gox-lsp。
  * 不用 JFlex 生成器，避免构建期代码生成的额外依赖。
+ *
+ * 模板字符串（规范 §6）必须是「有状态」词法：反引号静态段是 STRING，
+ * `${` / `}` 是插值定界符（OPERATOR），插值内部是完整表达式，按普通 token
+ * 分类（标识符 / 数字 / 括号 / 运算符）。这样 `hello${123}` 里的 123 才会
+ * 以数字色显示，而不是和静态文本糊成一整块 STRING。
  */
 class GoxLexer : LexerBase() {
+
+    companion object {
+        private const val STATE_NORMAL = 0
+        private const val STATE_TEMPLATE = 1
+        // state >= STATE_INTERP 表示在插值表达式内，括号深度 = state - STATE_INTERP
+        private const val STATE_INTERP = 2
+    }
 
     private var buffer: CharSequence = ""
     private var bufferEnd = 0
@@ -18,6 +30,7 @@ class GoxLexer : LexerBase() {
     private var tokenEnd = 0
     private var tokenType: IElementType? = null
     private var pos = 0
+    private var lexState = STATE_NORMAL
 
     override fun start(buffer: CharSequence, startOffset: Int, endOffset: Int, initialState: Int) {
         this.buffer = buffer
@@ -26,10 +39,13 @@ class GoxLexer : LexerBase() {
         this.tokenStart = startOffset
         this.tokenEnd = startOffset
         this.tokenType = null
+        this.lexState = initialState
         advance()
     }
 
-    override fun getState(): Int = 0
+    /** 把插值深度编码进 state，供 IntelliJ 增量重词法时恢复。 */
+    override fun getState(): Int = lexState
+
     override fun getTokenType(): IElementType? = tokenType
     override fun getTokenStart(): Int = tokenStart
     override fun getTokenEnd(): Int = tokenEnd
@@ -44,14 +60,34 @@ class GoxLexer : LexerBase() {
             return
         }
         tokenStart = pos
-        val c = buffer[pos]
         tokenType = when {
+            lexState == STATE_TEMPLATE -> scanTemplateStatic()
+            lexState >= STATE_INTERP -> scanInterpolation()
+            else -> scanNormal()
+        }
+        tokenEnd = pos
+    }
+
+    // ---------------------------------------------------------------- 普通 Go/GX 代码
+
+    private fun scanNormal(): IElementType {
+        val c = buffer[pos]
+        return when {
             c.isWhitespace() -> scanWhitespace()
             buffer.matchAt("//", pos) -> scanLineComment()
             buffer.matchAt("/*", pos) -> scanBlockComment()
             c == '"' -> scanDelimited('"', escapeAware = true)
             c == '\'' -> scanDelimited('\'', escapeAware = true)
-            c == '`' -> scanDelimited('`', escapeAware = false) // raw / 模板字符串
+            c == '`' -> {
+                // 无插值的 raw string 保持整体一个 STRING token（Go raw string 语义）。
+                // 只有确实含 ${...} 时才进入模板状态做插值拆分。
+                if (!hasInterpolation(pos)) {
+                    return scanDelimited('`', escapeAware = false)
+                }
+                pos++
+                lexState = STATE_TEMPLATE
+                GoxSyntaxHighlighter.STRING
+            }
             c.isDigit() -> scanNumber()
             c.isLetter() || c == '_' -> scanIdentifier()
             // §8 Lambda / §3 事件 handler：=> 是单个语法 token，不能拆成 '=' + '>'。
@@ -59,10 +95,9 @@ class GoxLexer : LexerBase() {
             c == '(' || c == ')' -> { pos++; GoxSyntaxHighlighter.PAREN }
             c == '{' || c == '}' -> { pos++; GoxSyntaxHighlighter.BRACE }
             c == '[' || c == ']' -> { pos++; GoxSyntaxHighlighter.BRACKET }
-            c in "+-*/%=<>!&|^~?@:;,.," -> { pos++; GoxSyntaxHighlighter.OPERATOR }
+            c in "+-*/%=<>!&|^~?@:;,." -> { pos++; GoxSyntaxHighlighter.OPERATOR }
             else -> { pos++; TokenType.BAD_CHARACTER }
         }
-        tokenEnd = pos
     }
 
     private fun scanWhitespace(): IElementType {
@@ -113,6 +148,69 @@ class GoxLexer : LexerBase() {
             word in GoxSyntaxHighlighter.KEYWORDS -> GoxSyntaxHighlighter.KEYWORD
             word in GoxSyntaxHighlighter.CONSTANTS -> GoxSyntaxHighlighter.CONSTANT
             else -> GoxSyntaxHighlighter.IDENTIFIER
+        }
+    }
+
+    // ---------------------------------------------------------------- 模板字符串（§6）
+
+    /** 从开引号位置向前看，闭合反引号前是否真的出现 `${`（跨行同样有效）。 */
+    private fun hasInterpolation(open: Int): Boolean {
+        var p = open + 1
+        while (p < bufferEnd) {
+            if (buffer.matchAt("\${", p)) return true
+            if (buffer[p] == '`') return false
+            p++
+        }
+        return false
+    }
+
+    private fun scanTemplateStatic(): IElementType {
+        if (buffer.matchAt("\${", pos)) {
+            pos += 2
+            lexState = STATE_INTERP // 深度 0
+            return GoxSyntaxHighlighter.OPERATOR
+        }
+        if (buffer[pos] == '`') {
+            pos++
+            lexState = STATE_NORMAL
+            return GoxSyntaxHighlighter.STRING
+        }
+        // 静态段：吞到下一个 `${` 或闭合反引号。
+        while (pos < bufferEnd && !buffer.matchAt("\${", pos) && buffer[pos] != '`') pos++
+        return GoxSyntaxHighlighter.STRING
+    }
+
+    private fun scanInterpolation(): IElementType {
+        val depth = lexState - STATE_INTERP
+        val c = buffer[pos]
+        return when {
+            c.isWhitespace() -> scanWhitespace()
+            // 深度 0 的 '}' 关闭本次插值，回到模板静态段。
+            c == '}' && depth == 0 -> {
+                pos++
+                lexState = STATE_TEMPLATE
+                GoxSyntaxHighlighter.OPERATOR
+            }
+            c == '{' -> {
+                pos++
+                lexState = STATE_INTERP + depth + 1
+                GoxSyntaxHighlighter.BRACE
+            }
+            c == '}' -> {
+                pos++
+                lexState = STATE_INTERP + depth - 1
+                GoxSyntaxHighlighter.BRACE
+            }
+            c == '"' || c == '\'' -> scanDelimited(c, escapeAware = true)
+            // 嵌套 raw string：保持插值深度不变，避免 `${` 在其中的括号干扰。
+            c == '`' -> scanDelimited('`', escapeAware = false)
+            c.isDigit() -> scanNumber()
+            c.isLetter() || c == '_' -> scanIdentifier()
+            buffer.matchAt("=>", pos) -> { pos += 2; GoxSyntaxHighlighter.OPERATOR }
+            c == '(' || c == ')' -> { pos++; GoxSyntaxHighlighter.PAREN }
+            c == '[' || c == ']' -> { pos++; GoxSyntaxHighlighter.BRACKET }
+            c in "+-*/%=<>!&|^~?@:;,.$" -> { pos++; GoxSyntaxHighlighter.OPERATOR }
+            else -> { pos++; TokenType.BAD_CHARACTER }
         }
     }
 
