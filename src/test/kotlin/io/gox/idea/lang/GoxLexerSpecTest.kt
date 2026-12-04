@@ -79,9 +79,11 @@ class GoxLexerSpecTest {
         for (w in listOf("true", "false", "nil")) {
             assertEquals("$w 应为 CONSTANT", GoxSyntaxHighlighter.CONSTANT, lex(w).single().second)
         }
-        for (w in listOf("fmt", "Println", "println", "hello", "computed")) {
+        for (w in listOf("fmt", "println", "hello", "computed")) {
             assertEquals("$w 应为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER, lex(w).single().second)
         }
+        // 单独出现的大写标识符按类型名着色（语义分级）；后跟 '(' 时才算函数调用。
+        assertEquals("Println 单独出现应为 TYPE_NAME", GoxSyntaxHighlighter.TYPE_NAME, lex("Println").single().second)
         // sig/let 是规范 §11 的声明语法糖，必须与 Go 关键字一样高亮。
         for (w in listOf("sig", "let")) {
             assertEquals("$w 应为 KEYWORD", GoxSyntaxHighlighter.KEYWORD, lex(w).single().second)
@@ -128,7 +130,7 @@ class GoxLexerSpecTest {
         val toks = lex("`hi \${name}, \${fmt.Sprint(x)}`")
         assertTrue("name 应为 IDENTIFIER: $toks", toks.any { it.first == "name" && it.second == GoxSyntaxHighlighter.IDENTIFIER })
         assertTrue("fmt 应为 IDENTIFIER: $toks", toks.any { it.first == "fmt" && it.second == GoxSyntaxHighlighter.IDENTIFIER })
-        assertTrue("Sprint 应为 IDENTIFIER: $toks", toks.any { it.first == "Sprint" && it.second == GoxSyntaxHighlighter.IDENTIFIER })
+        assertTrue("Sprint 后跟 '(' 应为 FUNCTION_CALL: $toks", toks.any { it.first == "Sprint" && it.second == GoxSyntaxHighlighter.FUNCTION_CALL })
         assertEquals("插值为 \${ / } 定界符，均应为 OPERATOR", 4, toks.count { it.second == GoxSyntaxHighlighter.OPERATOR && (it.first == "\${" || it.first == "}") })
         assertTrue("模板串全文不得出现 BAD_CHARACTER: $toks", toks.none { it.second == TokenType.BAD_CHARACTER })
     }

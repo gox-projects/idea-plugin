@@ -30,6 +30,11 @@ class GoxHighlightingSpecTest {
         val expected: List<Pair<IElementType, TextAttributesKey>> = listOf(
             GoxSyntaxHighlighter.KEYWORD to GoxSyntaxHighlighter.KEYWORD_KEY,
             GoxSyntaxHighlighter.CONSTANT to GoxSyntaxHighlighter.CONSTANT_KEY,
+            GoxSyntaxHighlighter.IDENTIFIER to GoxSyntaxHighlighter.IDENTIFIER_KEY,
+            GoxSyntaxHighlighter.FUNCTION_DECL to GoxSyntaxHighlighter.FUNCTION_DECL_KEY,
+            GoxSyntaxHighlighter.FUNCTION_CALL to GoxSyntaxHighlighter.FUNCTION_CALL_KEY,
+            GoxSyntaxHighlighter.TYPE_NAME to GoxSyntaxHighlighter.TYPE_NAME_KEY,
+            GoxSyntaxHighlighter.ENUM_MEMBER to GoxSyntaxHighlighter.ENUM_MEMBER_KEY,
             GoxSyntaxHighlighter.STRING to GoxSyntaxHighlighter.STRING_KEY,
             GoxSyntaxHighlighter.NUMBER to GoxSyntaxHighlighter.NUMBER_KEY,
             GoxSyntaxHighlighter.LINE_COMMENT to GoxSyntaxHighlighter.LINE_COMMENT_KEY,

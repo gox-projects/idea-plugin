@@ -36,6 +36,8 @@
         <!-- 词法语法高亮（平台内置 LSP 不做 semanticTokens 着色，必须由插件原生提供） -->
         <lang.syntaxHighlighterFactory language="GoX"
                                        implementationClass="io.gox.idea.lang.GoxSyntaxHighlighterFactory"/>
+        <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
+        <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>
         <!-- 设置页 -->
         <projectConfigurable parentId="language"
                              instance="io.gox.idea.lsp.GoxSettingsConfigurable"

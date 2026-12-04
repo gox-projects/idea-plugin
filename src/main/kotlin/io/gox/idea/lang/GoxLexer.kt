@@ -22,6 +22,8 @@ class GoxLexer : LexerBase() {
         private const val STATE_TEMPLATE = 1
         // state >= STATE_INTERP 表示在插值表达式内，括号深度 = state - STATE_INTERP
         private const val STATE_INTERP = 2
+
+        val TYPE_INTRODUCERS = setOf("type", "struct", "interface", "enum")
     }
 
     private var buffer: CharSequence = ""
@@ -167,8 +169,69 @@ class GoxLexer : LexerBase() {
         return when {
             word in GoxSyntaxHighlighter.KEYWORDS -> GoxSyntaxHighlighter.KEYWORD
             word in GoxSyntaxHighlighter.CONSTANTS -> GoxSyntaxHighlighter.CONSTANT
+            previousWord(tokenStart) == "func" -> GoxSyntaxHighlighter.FUNCTION_DECL
+            previousWord(tokenStart) in TYPE_INTRODUCERS -> GoxSyntaxHighlighter.TYPE_NAME
+            insideEnumBody(tokenStart) -> GoxSyntaxHighlighter.ENUM_MEMBER
+            nextNonWhitespace(pos) == '(' -> GoxSyntaxHighlighter.FUNCTION_CALL
+            word[0].isUpperCase() -> GoxSyntaxHighlighter.TYPE_NAME
             else -> GoxSyntaxHighlighter.IDENTIFIER
         }
+    }
+
+    /** 标识符后（跳过空白）的第一个字符；用于识别函数调用 `name(`。 */
+    private fun nextNonWhitespace(from: Int): Char? {
+        var p = from
+        while (p < bufferEnd && buffer[p].isWhitespace()) p++
+        return if (p < bufferEnd) buffer[p] else null
+    }
+
+    /** 当前 token 之前最近的一个单词（跳过空白与标点符号），用于识别 `func name` / `type Name`。 */
+    private fun previousWord(at: Int): String? {
+        var p = at - 1
+        while (p >= 0 && buffer[p].isWhitespace()) p--
+        val end = p + 1
+        while (p >= 0 && (buffer[p].isLetterOrDigit() || buffer[p] == '_')) p--
+        return if (p + 1 < end) buffer.subSequence(p + 1, end).toString() else null
+    }
+
+    /**
+     * 当前位置是否处于 `enum Name [type] { ... }` 的花括号内。
+     * 基于完整 buffer 向后回溯：跳过空白与标识符找到最近的 `{`，
+     * 再在该 `{` 前的一小段内倒序找 `enum` 关键字（不跨行/分号/花括号）。
+     * 不依赖缓存 state，增量重词法安全。
+     */
+    private fun insideEnumBody(at: Int): Boolean {
+        var i = at - 1
+        var braceDepth = 0
+        while (i >= 0) {
+            when (buffer[i]) {
+                '}' -> braceDepth++
+                '{' -> {
+                    if (braceDepth > 0) {
+                        braceDepth--
+                    } else {
+                        var j = i - 1
+                        var word = StringBuilder()
+                        var words = 0
+                        while (j >= 0 && words < 3) {
+                            val c = buffer[j]
+                            if (c == '\n' || c == ';' || c == '{' || c == '}') break
+                            if (c.isLetterOrDigit() || c == '_') {
+                                word.insert(0, c)
+                            } else if (word.isNotEmpty()) {
+                                if (word.toString() == "enum") return true
+                                word.setLength(0)
+                                words++
+                            }
+                            j--
+                        }
+                        return word.toString() == "enum"
+                    }
+                }
+            }
+            i--
+        }
+        return false
     }
 
     // ---------------------------------------------------------------- 模板字符串（§6）

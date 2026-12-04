@@ -38,18 +38,18 @@ class GoxSpecHighlightingTest {
         Case("§1 pub 函数", "pub func greet() {}", listOf(
             "pub" to GoxSyntaxHighlighter.KEYWORD,
             "func" to GoxSyntaxHighlighter.KEYWORD,
-            "greet" to GoxSyntaxHighlighter.IDENTIFIER,
+            "greet" to GoxSyntaxHighlighter.FUNCTION_DECL,
         )),
         Case("§1 interface pub 方法", "type reader interface { pub open() string; close() }", listOf(
             "type" to GoxSyntaxHighlighter.KEYWORD,
             "interface" to GoxSyntaxHighlighter.KEYWORD,
             "pub" to GoxSyntaxHighlighter.KEYWORD,
-            "open" to GoxSyntaxHighlighter.IDENTIFIER,
+            "open" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
         Case("§2 enum 三种底层类型", "pub enum method string { get = \"GET\", post = \"POST\" }", listOf(
             "pub" to GoxSyntaxHighlighter.KEYWORD,
             "enum" to GoxSyntaxHighlighter.KEYWORD,
-            "method" to GoxSyntaxHighlighter.IDENTIFIER,
+            "method" to GoxSyntaxHighlighter.TYPE_NAME,
             "\"GET\"" to GoxSyntaxHighlighter.STRING,
         )),
         Case("§3 JSX 属性/文本/插值", "<div class=\"box\" id={name}>Hello, {name}!</div>", listOf(
@@ -71,45 +71,45 @@ class GoxSpecHighlightingTest {
         Case("§3 条件分支块", "if visible { <Loading/> } else if failed { <Error/> } else { <Content/> }", listOf(
             "if" to GoxSyntaxHighlighter.KEYWORD,
             "else" to GoxSyntaxHighlighter.KEYWORD,
-            "Loading" to GoxSyntaxHighlighter.IDENTIFIER,
+            "Loading" to GoxSyntaxHighlighter.TYPE_NAME,
         )),
         Case("§3 事件 handler", "<button onClick={() => inc()}>go</button>", listOf(
             "onClick" to GoxSyntaxHighlighter.IDENTIFIER,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
-            "inc" to GoxSyntaxHighlighter.IDENTIFIER,
+            "inc" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
         Case("§3.1 ref 句柄方法", "el.focus(); el.measure(func(w, h float32) { println(w, h) })", listOf(
             "el" to GoxSyntaxHighlighter.IDENTIFIER,
-            "focus" to GoxSyntaxHighlighter.IDENTIFIER,
-            "measure" to GoxSyntaxHighlighter.IDENTIFIER,
+            "focus" to GoxSyntaxHighlighter.FUNCTION_CALL,
+            "measure" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
         Case("§3.2 For 列表", "<For each={xs}>{(item) => <b>{item}</b>}</For>", listOf(
-            "For" to GoxSyntaxHighlighter.IDENTIFIER,
+            "For" to GoxSyntaxHighlighter.TYPE_NAME,
             "each" to GoxSyntaxHighlighter.IDENTIFIER,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
         )),
         Case("§4 外部符号真实拼写", "http.NewRequest(...); r.URL; http.StatusOK", listOf(
             "http" to GoxSyntaxHighlighter.IDENTIFIER,
-            "NewRequest" to GoxSyntaxHighlighter.IDENTIFIER,
-            "URL" to GoxSyntaxHighlighter.IDENTIFIER,
-            "StatusOK" to GoxSyntaxHighlighter.IDENTIFIER,
+            "NewRequest" to GoxSyntaxHighlighter.FUNCTION_CALL,
+            "URL" to GoxSyntaxHighlighter.TYPE_NAME,
+            "StatusOK" to GoxSyntaxHighlighter.TYPE_NAME,
         )),
         Case("§5 集合链式 + Lambda", "nums.map(x => x + 1).filter(x => x > 0).join(\"-\")", listOf(
             "nums" to GoxSyntaxHighlighter.IDENTIFIER,
             // map 是 Go 保留字（map[K]V），词法层统一按关键字着色；
             // 链式调用位置的 map 也走这个分类，属于可接受的词法行为。
             "map" to GoxSyntaxHighlighter.KEYWORD,
-            "filter" to GoxSyntaxHighlighter.IDENTIFIER,
+            "filter" to GoxSyntaxHighlighter.FUNCTION_CALL,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
             "\"-\"" to GoxSyntaxHighlighter.STRING,
         )),
         Case("§6 模板字符串", "`hi \${name}, \${fmt.Sprint(x)}`", listOf(
             "name" to GoxSyntaxHighlighter.IDENTIFIER,
             "fmt" to GoxSyntaxHighlighter.IDENTIFIER,
-            "Sprint" to GoxSyntaxHighlighter.IDENTIFIER,
+            "Sprint" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
         Case("§6 模板插值中的数字", "fmt.Println(`hello\${123}`)", listOf(
-            "Println" to GoxSyntaxHighlighter.IDENTIFIER,
+            "Println" to GoxSyntaxHighlighter.FUNCTION_CALL,
             "hello" to GoxSyntaxHighlighter.STRING,
             "\${" to GoxSyntaxHighlighter.OPERATOR,
             "123" to GoxSyntaxHighlighter.NUMBER,
@@ -142,8 +142,8 @@ class GoxSpecHighlightingTest {
             "sig" to GoxSyntaxHighlighter.KEYWORD,
             "let" to GoxSyntaxHighlighter.KEYWORD,
             "0" to GoxSyntaxHighlighter.NUMBER,
-            "computed" to GoxSyntaxHighlighter.IDENTIFIER,
-            "effect" to GoxSyntaxHighlighter.IDENTIFIER,
+            "computed" to GoxSyntaxHighlighter.FUNCTION_CALL,
+            "effect" to GoxSyntaxHighlighter.FUNCTION_CALL,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
         )),
         Case("§11.1 struct sig 字段", "type CardProps struct { sig name string; age int }", listOf(
@@ -154,7 +154,7 @@ class GoxSpecHighlightingTest {
         )),
         Case("§11.2 props 默认值", "sig Width string = \"240\"", listOf(
             "sig" to GoxSyntaxHighlighter.KEYWORD,
-            "Width" to GoxSyntaxHighlighter.IDENTIFIER,
+            "Width" to GoxSyntaxHighlighter.TYPE_NAME,
             "\"240\"" to GoxSyntaxHighlighter.STRING,
         )),
         Case("§12 import", "import app \"github.com/robertpanvip/gox-core/runtime/app\"", listOf(
@@ -168,7 +168,7 @@ class GoxSpecHighlightingTest {
         )),
         Case("§14 错误传播", "data := fetch(s)?", listOf(
             "data" to GoxSyntaxHighlighter.IDENTIFIER,
-            "fetch" to GoxSyntaxHighlighter.IDENTIFIER,
+            "fetch" to GoxSyntaxHighlighter.FUNCTION_CALL,
             "?" to GoxSyntaxHighlighter.OPERATOR,
         )),
     )
