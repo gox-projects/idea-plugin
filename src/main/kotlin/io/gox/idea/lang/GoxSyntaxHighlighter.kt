@@ -67,7 +67,7 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
             "package", "import", "func", "var", "const", "type", "struct", "interface",
             "map", "chan", "go", "defer", "select", "if", "else", "for", "range",
             "return", "switch", "case", "default", "break", "continue", "fallthrough",
-            "pub", "enum", "is",
+            "pub", "enum", "is", "sig", "let",
         )
 
         val CONSTANTS: Set<String> = setOf("true", "false", "nil")

@@ -54,6 +54,8 @@ class GoxLexer : LexerBase() {
             c == '`' -> scanDelimited('`', escapeAware = false) // raw / 模板字符串
             c.isDigit() -> scanNumber()
             c.isLetter() || c == '_' -> scanIdentifier()
+            // §8 Lambda / §3 事件 handler：=> 是单个语法 token，不能拆成 '=' + '>'。
+            buffer.matchAt("=>", pos) -> { pos += 2; GoxSyntaxHighlighter.OPERATOR }
             c == '(' || c == ')' -> { pos++; GoxSyntaxHighlighter.PAREN }
             c == '{' || c == '}' -> { pos++; GoxSyntaxHighlighter.BRACE }
             c == '[' || c == ']' -> { pos++; GoxSyntaxHighlighter.BRACKET }

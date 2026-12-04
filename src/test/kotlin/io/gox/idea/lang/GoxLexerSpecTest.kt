@@ -79,8 +79,12 @@ class GoxLexerSpecTest {
         for (w in listOf("true", "false", "nil")) {
             assertEquals("$w 应为 CONSTANT", GoxSyntaxHighlighter.CONSTANT, lex(w).single().second)
         }
-        for (w in listOf("fmt", "Println", "println", "hello", "sig", "computed")) {
+        for (w in listOf("fmt", "Println", "println", "hello", "computed")) {
             assertEquals("$w 应为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER, lex(w).single().second)
+        }
+        // sig/let 是规范 §11 的声明语法糖，必须与 Go 关键字一样高亮。
+        for (w in listOf("sig", "let")) {
+            assertEquals("$w 应为 KEYWORD", GoxSyntaxHighlighter.KEYWORD, lex(w).single().second)
         }
     }
 
