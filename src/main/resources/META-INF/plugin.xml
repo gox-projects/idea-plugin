@@ -12,8 +12,13 @@
           <li>Hover documentation</li>
           <li>Signature help, inlay hints, rename, formatting and more</li>
         </ul>
-        <p>Requires a <code>gox-lsp</code> executable. Configure its path in
-        <b>Settings | Languages & Frameworks | GoX</b>, or let the plugin auto-detect it from PATH.</p>
+        <p><b>Requirements:</b></p>
+        <ul>
+          <li><b>LSP4IJ</b> plugin must be installed first (search “LSP4IJ” in
+          <b>Settings | Plugins | Marketplace</b>). Without it this plugin cannot load.</li>
+          <li>A <code>gox-lsp</code> executable — configure its path in
+          <b>Settings | Languages & Frameworks | GoX</b>, or let the plugin auto-detect it from PATH.</li>
+        </ul>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>

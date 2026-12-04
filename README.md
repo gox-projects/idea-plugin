@@ -27,9 +27,16 @@ GoX（`.gx`）语言的 IntelliJ 插件。基于 [LSP4IJ](https://github.com/red
 ## 安装
 
 ### 从磁盘安装
-1. 到 [Releases](https://github.com/gox-projects/idea-plugin/releases) 下载最新的 `gox-idea-plugin-*.zip`。
-2. IntelliJ IDEA → `Settings` → `Plugins` → 齿轮图标 → `Install Plugin from Disk...`，选择该 zip。
-3. 重启 IDE。
+
+> **前置依赖**：先安装 [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij)（Red Hat 出品）。
+> 在 IDE 的 `Settings | Plugins | Marketplace` 搜索 “LSP4IJ” 安装并重启。
+> 本插件依赖它的 LSP 客户端能力；**未安装 LSP4IJ 时从磁盘安装会报
+> “依赖于未知插件 com.redhat.devtools.lsp4ij”**，这不是本插件的 bug——先装 LSP4IJ 即可解决。
+
+1. 先按上面安装 LSP4IJ 并重启 IDE。
+2. 到 [Releases](https://github.com/gox-projects/idea-plugin/releases) 下载最新的 `gox-idea-plugin-*.zip`。
+3. IntelliJ IDEA → `Settings` → `Plugins` → 齿轮图标 → `Install Plugin from Disk...`，选择该 zip。
+4. 重启 IDE。
 
 ### 从源码构建
 ```bash
