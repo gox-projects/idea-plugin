@@ -39,8 +39,28 @@ class GoxLexer : LexerBase() {
         this.tokenStart = startOffset
         this.tokenEnd = startOffset
         this.tokenType = null
-        this.lexState = initialState
+        // undo 自愈：用户输入未闭合模板（`abc${）时 lexState 会停留在 TEMPLATE/INTERP，
+        // IntelliJ 把这个 state 缓存起来；用户 undo 后文档已恢复干净，但增量重词法
+        // 仍从编辑点用旧 state 重扫，导致后续整段代码被吞成一个 STRING token（高亮错乱）。
+        // 区分真实模板态 vs 污染态：看 startOffset 之前的反引号个数。奇数 = 确实在
+        // 未闭合模板内部（正在输入中，state 真实）；偶数 = 当前不在模板里，state 是残留。
+        this.lexState = if (initialState != STATE_NORMAL && !insideTemplateAt(buffer, startOffset)) {
+            STATE_NORMAL
+        } else {
+            initialState
+        }
         advance()
+    }
+
+    /** startOffset 之前是否有未闭合的反引号（奇数个 = 在模板内部）。 */
+    private fun insideTemplateAt(buf: CharSequence, offset: Int): Boolean {
+        var count = 0
+        var p = 0
+        while (p < offset) {
+            if (buf[p] == '`') count++
+            p++
+        }
+        return count % 2 == 1
     }
 
     /** 把插值深度编码进 state，供 IntelliJ 增量重词法时恢复。 */
