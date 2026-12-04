@@ -33,6 +33,9 @@
                   extensions="gx"
                   language="GoX"
                   fieldName="INSTANCE"/>
+        <!-- 词法语法高亮（平台内置 LSP 不做 semanticTokens 着色，必须由插件原生提供） -->
+        <lang.syntaxHighlighterFactory language="GoX"
+                                       implementationClass="io.gox.idea.lang.GoxSyntaxHighlighterFactory"/>
         <!-- 设置页 -->
         <projectConfigurable parentId="language"
                              instance="io.gox.idea.lsp.GoxSettingsConfigurable"

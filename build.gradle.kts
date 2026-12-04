@@ -1,6 +1,6 @@
 plugins {
     id("java")
-    id("org.jetbrains.kotlin.jvm") version "2.1.20"
+    id("org.jetbrains.kotlin.jvm") version "2.3.0"
     id("org.jetbrains.intellij.platform") version "2.10.5"
 }
 
@@ -11,7 +11,14 @@ group = "io.gox"
 val defaultVersion = "0.1.0"
 version = (findProperty("releaseVersion") as String?) ?: defaultVersion
 
+// 本地构建开关：-PlocalPlatform=<IDE 安装目录> 直接用本机已装 IDE 当平台，
+// 跳过从 JetBrains 仓库下载 ~1GB 的 Ultimate 发行版。CI 不传该属性，走在线下载。
+// 注意：平台 2026.x 的 jar 由 Kotlin 2.4 元数据编译，Kotlin 编译器须 ≥2.3（见 plugins 块）。
+val localPlatform = providers.gradleProperty("localPlatform").orNull
+
 repositories {
+    // 腾讯镜像加速 mavenCentral（Kotlin 插件依赖等）
+    maven { url = uri("https://mirrors.tencent.com/nexus/repository/maven-public/") }
     mavenCentral()
     intellijPlatform {
         defaultRepositories()
@@ -29,10 +36,14 @@ java {
 
 dependencies {
     intellijPlatform {
-        // 官方内置 LSP API（com.intellij.modules.lsp）仅随商业 IDE 提供。
-        // 用它替代 LSP4IJ，彻底去掉第三方插件依赖；最低 2025.2.1 才带该模块。
-        intellijIdeaUltimate("2025.2.1")
-        testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
+        if (localPlatform != null) {
+            local(localPlatform)
+        } else {
+            // 官方内置 LSP API（com.intellij.modules.lsp）仅随商业 IDE 提供。
+            // 用它替代 LSP4IJ，彻底去掉第三方插件依赖；最低 2025.2.1 才带该模块。
+            intellijIdeaUltimate("2025.2.1")
+            testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
+        }
     }
     // kotlin.test 断言（assertEquals/assertNull 等）
     testImplementation(kotlin("test"))
