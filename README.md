@@ -35,7 +35,23 @@ GoX（`.gx`）语言的 IntelliJ 插件。基于 [LSP4IJ](https://github.com/red
 ```bash
 ./gradlew buildPlugin
 # 产物在 build/distributions/gox-idea-plugin-<version>.zip
+# 指定版本：./gradlew buildPlugin -PreleaseVersion=0.2.0
 ```
+
+### 发布 Release
+
+推送 `v*` tag（如 `git tag v0.2.0 && git push origin v0.2.0`）会触发
+[`.github/workflows/release.yml`](.github/workflows/release.yml)：跑测试 → 构建插件 →
+发布到 [GitHub Releases](https://github.com/gox-projects/idea-plugin/releases)，
+产物为 `gox-idea-plugin-<version>.zip` + `checksums.txt`。版本号取自 tag（去掉 `v`），
+注入 `-PreleaseVersion`，无需手改 `build.gradle.kts`。
+
+也可在 Actions 页面手动触发 workflow（`workflow_dispatch`）：可留空用源码默认版本，
+或指定版本号；产物会发布到对应 `v<version>` Release。
+
+> `build.gradle.kts` 的 `defaultVersion` 是本地默认版本；CI 用 tag 覆盖。改默认版本时
+> 无需同步 workflow（手动触发留空时 workflow 会 grep 该字段）。
+
 
 ### 自动化测试
 ```bash
