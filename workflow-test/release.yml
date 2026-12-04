@@ -1,0 +1,143 @@
+name: Release GoX IntelliJ Plugin
+
+# 打 v* tag 时构建并发布 IntelliJ 插件到 GitHub Release，供 README 的
+# “Install Plugin from Disk” 使用；也支持手动触发（不带 tag 时用源码版本）。
+#
+# 版本来源：build.gradle.kts 支持 -PreleaseVersion 覆盖，CI 从 tag 去掉 v 前缀注入，
+# 保证产物版本与 tag 一致，无需每次发版改源码。
+# 产物：build/distributions/gox-idea-plugin-<version>.zip（Gradle IntelliJ Platform 约定）。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本（如 0.2.0；留空则用 build.gradle.kts 中的版本）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 目标 IDE 2025.1 用 Java 21 工具链编译；与 build.gradle.kts 的 jvmToolchain(21) 一致。
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 缓存 Gradle 依赖与构建产物，加速后续发版。
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 计算发布版本
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            V="${{ inputs.version }}"
+          else
+            # 手动触发且未指定：从 build.gradle.kts 读取默认版本
+            V="$(grep -oE 'defaultVersion *= *"[^"]+"' build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+            V="${V:-0.1.0}"
+          fi
+          # 校验纯数字点分版本，防止注入非法字符进产物名
+          if ! [[ "$V" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+            echo "非法版本号: $V" >&2
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "发布版本: $V"
+
+      - name: 跑测试
+        run: ./gradlew test -PreleaseVersion=${{ steps.ver.outputs.version }}
+
+      - name: 构建插件
+        run: ./gradlew buildPlugin -PreleaseVersion=${{ steps.ver.outputs.version }}
+
+      - name: 校验并规范化产物名
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Gradle IntelliJ Platform 插件的归档名可能带 IDE 版本后缀，
+          # 这里找到唯一 zip 并统一重命名为 gox-idea-plugin-<version>.zip。
+          mapfile -t ZIPS < <(find build/distributions -maxdepth 1 -name '*.zip' -type f)
+          if [ "${#ZIPS[@]}" -ne 1 ]; then
+            echo "期望 1 个 zip 产物，实际 ${#ZIPS[@]} 个:" >&2
+            printf '  %s\n' "${ZIPS[@]}" >&2 || true
+            exit 1
+          fi
+          SRC="${ZIPS[0]}"
+          DST="build/distributions/gox-idea-plugin-${VERSION}.zip"
+          if [ "$SRC" != "$DST" ]; then
+            mv "$SRC" "$DST"
+            echo "重命名产物: $(basename "$SRC") -> $(basename "$DST")"
+          fi
+          # 基本完整性检查：zip 可打开且含 lib/ 目录（插件 jar 所在）
+          unzip -t "$DST" > /dev/null
+          unzip -l "$DST" | grep -q '/lib/' || {
+            echo "产物缺少 lib/ 目录，疑似构建异常" >&2; exit 1
+          }
+          echo "产物校验通过: $DST ($(du -h "$DST" | cut -f1))"
+          ls -lh build/distributions/
+
+      - name: 生成校验和
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        shell: bash
+        run: |
+          cd build/distributions
+          sha256sum "gox-idea-plugin-${VERSION}.zip" > checksums.txt
+          cat checksums.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gox-idea-plugin-${{ steps.ver.outputs.version }}
+          path: |
+            build/distributions/gox-idea-plugin-*.zip
+            build/distributions/checksums.txt
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 发布到 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          ZIP="$(ls gox-idea-plugin-*.zip | head -1)"
+          VERSION="${ZIP#gox-idea-plugin-}"
+          VERSION="${VERSION%.zip}"
+          TAG="v${VERSION}"
+          # tag 触发时 release 已随 tag 存在；手动触发时创建 tag 对应的 release
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" checksums.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$ZIP" checksums.txt \
+              --title "$TAG" \
+              --generate-notes \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "已发布: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
