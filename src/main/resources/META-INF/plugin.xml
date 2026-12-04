@@ -14,15 +14,17 @@
         </ul>
         <p><b>Requirements:</b></p>
         <ul>
-          <li><b>LSP4IJ</b> plugin must be installed first (search “LSP4IJ” in
-          <b>Settings | Plugins | Marketplace</b>). Without it this plugin cannot load.</li>
+          <li><b>IntelliJ IDEA Ultimate 2025.2.1+</b> (build 252.25557+) — the plugin uses the
+          IntelliJ Platform's built-in <code>com.intellij.modules.lsp</code> API. No third-party
+          LSP plugin is needed.</li>
           <li>A <code>gox-lsp</code> executable — configure its path in
           <b>Settings | Languages & Frameworks | GoX</b>, or let the plugin auto-detect it from PATH.</li>
         </ul>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
-    <depends>com.redhat.devtools.lsp4ij</depends>
+    <!-- 官方内置 LSP API：optional 依赖，相关扩展放在 lsp.xml，只在带 LSP 模块的 IDE 上加载 -->
+    <depends optional="true" config-file="lsp.xml">com.intellij.modules.lsp</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <!-- .gx 文件类型 -->
@@ -36,22 +38,5 @@
                              instance="io.gox.idea.lsp.GoxSettingsConfigurable"
                              id="io.gox.idea.lsp.settings"
                              displayName="GoX"/>
-    </extensions>
-
-    <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
-        <!-- 语言服务器定义 -->
-        <server id="gox-lsp"
-                name="GoX Language Server"
-                factoryClass="io.gox.idea.lsp.GoxLanguageServerFactory">
-            <description><![CDATA[
-                GoX language server (gox-lsp), communicating over stdio JSON-RPC.
-                Provides diagnostics, completion, navigation, hover, signature help
-                and more for <code>.gx</code> files.
-            ]]></description>
-        </server>
-        <!-- 把 GoX 语言映射到 gox-lsp -->
-        <languageMapping language="GoX"
-                         serverId="gox-lsp"
-                         languageId="gx"/>
     </extensions>
 </idea-plugin>

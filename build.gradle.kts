@@ -29,10 +29,9 @@ java {
 
 dependencies {
     intellijPlatform {
-        // 目标 IDE：只支持 2025.1+，用最低版本编译保证向上兼容
-        intellijIdeaCommunity("2025.1")
-        // LSP 客户端框架，诊断/补全/跳转/Hover 由它映射到 IntelliJ API
-        plugin("com.redhat.devtools.lsp4ij:0.30.1")
+        // 官方内置 LSP API（com.intellij.modules.lsp）仅随商业 IDE 提供。
+        // 用它替代 LSP4IJ，彻底去掉第三方插件依赖；最低 2025.2.1 才带该模块。
+        intellijIdeaUltimate("2025.2.1")
         testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
     }
     // kotlin.test 断言（assertEquals/assertNull 等）
@@ -59,7 +58,8 @@ intellijPlatform {
             </ul>
         """.trimIndent()
         ideaVersion {
-            sinceBuild = "251"
+            // 官方 LSP 模块（com.intellij.modules.lsp）要求 2025.2.1+（build 252.25557）
+            sinceBuild = "252.25557"
             untilBuild = provider { null }
         }
     }

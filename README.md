@@ -1,6 +1,6 @@
 # GoX IntelliJ Plugin
 
-GoX（`.gx`）语言的 IntelliJ 插件。基于 [LSP4IJ](https://github.com/redhat-developer/lsp4ij) 接入 [`gox-lsp`](https://github.com/gox-projects/core)，为 `.gx` 文件提供 IDE 编辑体验。
+GoX（`.gx`）语言的 IntelliJ 插件。基于 **IntelliJ 平台内置 LSP API**（`com.intellij.modules.lsp`）接入 [`gox-lsp`](https://github.com/gox-projects/core)，为 `.gx` 文件提供 IDE 编辑体验，无需任何第三方 LSP 插件。
 
 ## 能力
 
@@ -21,22 +21,17 @@ GoX（`.gx`）语言的 IntelliJ 插件。基于 [LSP4IJ](https://github.com/red
 
 ## 兼容性
 
-- **IntelliJ IDEA 2025.1 及以上**（build 251+），Community 或 Ultimate。
-- 依赖 LSP4IJ 插件（IDE 会自动从 Marketplace 安装）。
+- **IntelliJ IDEA Ultimate 2025.2.1 及以上**（build 252.25557+）。
+- 使用平台内置的 `com.intellij.modules.lsp`，**无需安装 LSP4IJ 等任何第三方插件**。
+- 不使用 Community 版：官方 LSP 模块仅随商业 IDE 提供。
 
 ## 安装
 
 ### 从磁盘安装
 
-> **前置依赖**：先安装 [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij)（Red Hat 出品）。
-> 在 IDE 的 `Settings | Plugins | Marketplace` 搜索 “LSP4IJ” 安装并重启。
-> 本插件依赖它的 LSP 客户端能力；**未安装 LSP4IJ 时从磁盘安装会报
-> “依赖于未知插件 com.redhat.devtools.lsp4ij”**，这不是本插件的 bug——先装 LSP4IJ 即可解决。
-
-1. 先按上面安装 LSP4IJ 并重启 IDE。
-2. 到 [Releases](https://github.com/gox-projects/idea-plugin/releases) 下载最新的 `gox-idea-plugin-*.zip`。
-3. IntelliJ IDEA → `Settings` → `Plugins` → 齿轮图标 → `Install Plugin from Disk...`，选择该 zip。
-4. 重启 IDE。
+到 [Releases](https://github.com/gox-projects/idea-plugin/releases) 下载最新的 `gox-idea-plugin-*.zip`，
+然后在 IntelliJ IDEA 中 `Settings` → `Plugins` → 齿轮图标 → `Install Plugin from Disk...` 选择该 zip，重启即可。
+**无需预先安装任何 LSP 插件。**
 
 ### 从源码构建
 ```bash
@@ -64,8 +59,8 @@ GoX（`.gx`）语言的 IntelliJ 插件。基于 [LSP4IJ](https://github.com/red
 ```bash
 ./gradlew test       # 客户端接线测试（见下）
 ```
-共 10 项，覆盖：`.gx` 文件类型/语言注册、LSP4IJ 的 `server`/`languageMapping` 扩展点声明、
-`sinceBuild=251` 校验，以及 gox-lsp 可执行文件发现的全部路径（显式配置/PATH/常见位置/
+覆盖：`.gx` 文件类型/语言注册、官方 LSP 模块的 optional 依赖与 `serverSupportProvider`
+接线校验，以及 gox-lsp 可执行文件发现的全部路径（显式配置/PATH/常见位置/
 无效路径回退/不可执行文件/找不到）。
 
 > 语言服务器本身的能力测试（诊断/补全/跳转/Hover/签名/rename 的真实进程往返）在
@@ -87,7 +82,7 @@ go build -o gox-lsp ./cmd/gox-lsp
 2. `PATH` 中的 `gox-lsp`；
 3. 常见安装位置：`~/.gox/bin/gox-lsp`、`~/.local/bin/gox-lsp`、`/usr/local/bin/gox-lsp`。
 
-如果没找到，诊断等功能不会工作；可在 `LSP Consoles` 工具窗口查看服务器日志。
+如果没找到，诊断等功能不会工作；可在 IDE 底部 `Language Services` 状态栏组件查看服务器状态与日志。
 
 ## 项目结构
 
@@ -97,19 +92,21 @@ src/main/kotlin/io/gox/idea/
 │   ├── GoxLanguage.kt          # GoX 语言标识
 │   └── GoxFileType.kt          # .gx 文件类型
 └── lsp/
-    ├── GoxLanguageServer.kt    # 启动 gox-lsp 进程（stdio），解析可执行文件路径
-    ├── GoxLanguageServerFactory.kt  # LSP4IJ 的 LanguageServerFactory
-    ├── GoxSettings.kt          # 持久化设置
-    └── GoxSettingsConfigurable.kt   # 设置页
-src/main/resources/META-INF/plugin.xml  # 扩展点注册
+    ├── GoxLspServerSupportProvider.kt  # 官方 LSP 接入：按 .gx 启动 gox-lsp
+    ├── GoxExecutableResolver.kt        # 解析 gox-lsp 可执行文件路径
+    ├── GoxSettings.kt                  # 持久化设置
+    └── GoxSettingsConfigurable.kt      # 设置页
+src/main/resources/META-INF/
+├── plugin.xml  # 文件类型/设置 + 官方 LSP 模块 optional 依赖
+└── lsp.xml     # serverSupportProvider 扩展点（仅带 LSP 模块时加载）
 ```
 
 ## 架构
 
 ```
-.gx 文件 ──(fileType/languageMapping)──> LSP4IJ ──(stdio JSON-RPC)──> gox-lsp ──> GX compiler / typecheck
-                                            │
-                                            └──> IntelliJ API：诊断 Annotator、补全、导航、Hover、InlayHints …
+.gx 文件 ──(serverSupportProvider)──> IntelliJ 内置 LSP 客户端 ──(stdio JSON-RPC)──> gox-lsp ──> GX compiler / typecheck
+                                          │
+                                          └──> IntelliJ API：诊断 Annotator、补全、导航、Hover、InlayHints …
 ```
 
 `gox-lsp` 是 `gox-core` 仓里的独立 LSP server（`cmd/gox-lsp`），协议实现在 `internal/lsp`，对外会话 API 在 `pkg/goxlsp`。语义与 `gox build` / `gox check` / Web Playground 完全同源。

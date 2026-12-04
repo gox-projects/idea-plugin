@@ -10,7 +10,7 @@ import io.gox.idea.lang.GoxLanguage
  * 覆盖：
  *  - .gx 文件类型注册（FileTypeManager 能识别 .gx → GoX）
  *  - GoX 语言标识已注册到 IntelliJ
- *  - LSP4IJ 的 server / languageMapping 扩展点在 plugin.xml 中声明
+ *  - 官方内置 LSP 模块（com.intellij.modules.lsp）的 optional 依赖与 serverSupportProvider 接线
  */
 class GoxRegistrationTest : BasePlatformTestCase() {
 
@@ -33,21 +33,25 @@ class GoxRegistrationTest : BasePlatformTestCase() {
         assertEquals(GoxFileType.INSTANCE, ft)
     }
 
-    fun `test lsp4ij server and language mapping declared`() {
-        // 从 classpath 读 plugin.xml，验证 LSP4IJ 扩展点声明（纯 XML 检查，无需启动 LSP）
-        val xml: String = javaClass.classLoader.getResourceAsStream("META-INF/plugin.xml")
-            ?.bufferedReader()?.readText()
-            ?: throw AssertionError("plugin.xml not found on test classpath")
+    fun `test built-in lsp module dependency and provider declared`() {
+        // 纯 XML 检查：验证官方 LSP 模块的接线，无需启动 IDE 或 LSP
+        fun read(name: String): String =
+            javaClass.classLoader.getResourceAsStream("META-INF/$name")
+                ?.bufferedReader()?.readText()
+                ?: throw AssertionError("$name not found on test classpath")
 
-        assertTrue("plugin.xml 必须依赖 LSP4IJ",
-            xml.contains("com.redhat.devtools.lsp4ij"))
-        assertTrue("必须声明 gox-lsp server 扩展点",
-            xml.contains("<server") && xml.contains("gox-lsp") && xml.contains("GoxLanguageServerFactory"))
-        assertTrue("必须把 GoX 语言映射到 gox-lsp",
-            xml.contains("languageMapping") && xml.contains("language=\"GoX\"") && xml.contains("serverId=\"gox-lsp\""))
-        assertTrue("languageId 必须为 gx（与 gox-lsp 协议一致）",
-            xml.contains("languageId=\"gx\""))
-        assertTrue("sinceBuild 必须为 251（只支持 2025.1+）",
-            xml.contains("since-build=\"251\""))
+        val plugin = read("plugin.xml")
+        val lsp = read("lsp.xml")
+
+        assertTrue("plugin.xml 必须以 optional 方式依赖官方 LSP 模块",
+            plugin.contains("optional=\"true\"") && plugin.contains("com.intellij.modules.lsp"))
+        assertTrue("必须提供 config-file 指向 lsp.xml",
+            plugin.contains("config-file=\"lsp.xml\""))
+        assertTrue("不得再依赖 LSP4IJ",
+            !plugin.contains("com.redhat.devtools.lsp4ij"))
+        assertTrue("lsp.xml 必须注册 serverSupportProvider 扩展点",
+            lsp.contains("platform.lsp.serverSupportProvider"))
+        assertTrue("必须注册 GoxLspServerSupportProvider 实现",
+            lsp.contains("io.gox.idea.lsp.GoxLspServerSupportProvider"))
     }
 }
