@@ -34,6 +34,7 @@ class GoxHighlightingSpecTest {
             GoxSyntaxHighlighter.FUNCTION_DECL to GoxSyntaxHighlighter.FUNCTION_DECL_KEY,
             GoxSyntaxHighlighter.FUNCTION_CALL to GoxSyntaxHighlighter.FUNCTION_CALL_KEY,
             GoxSyntaxHighlighter.TYPE_NAME to GoxSyntaxHighlighter.TYPE_NAME_KEY,
+            GoxSyntaxHighlighter.BUILTIN_TYPE to GoxSyntaxHighlighter.BUILTIN_TYPE_KEY,
             GoxSyntaxHighlighter.ENUM_MEMBER to GoxSyntaxHighlighter.ENUM_MEMBER_KEY,
             GoxSyntaxHighlighter.STRING to GoxSyntaxHighlighter.STRING_KEY,
             GoxSyntaxHighlighter.NUMBER to GoxSyntaxHighlighter.NUMBER_KEY,

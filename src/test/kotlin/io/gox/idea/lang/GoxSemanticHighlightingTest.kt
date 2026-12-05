@@ -87,6 +87,32 @@ class GoxSemanticHighlightingTest {
         assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf("println(http.StatusOK)", "StatusOK"))
     }
 
+    // ---- 内置类型：name string 里的 string 必须与变量名 name 不同色 ----
+
+    @Test
+    fun `builtin types are classified separately from variables and named types`() {
+        val src = "pub func greet(name string) string { var age int; return name }"
+        assertEquals(GoxSyntaxHighlighter.IDENTIFIER, typeOf(src, "name"))
+        assertEquals(GoxSyntaxHighlighter.BUILTIN_TYPE, typeOf(src, "string"))
+        assertEquals(GoxSyntaxHighlighter.BUILTIN_TYPE, typeOf(src, "int"))
+        assertEquals(GoxSyntaxHighlighter.IDENTIFIER, typeOf(src, "age"))
+    }
+
+    @Test
+    fun `all go predeclared types are recognized`() {
+        for (t in GoxSyntaxHighlighter.BUILTIN_TYPES) {
+            assertEquals("$t 应识别为内置类型", GoxSyntaxHighlighter.BUILTIN_TYPE, typeOf("var x $t", t))
+        }
+    }
+
+    @Test
+    fun `builtin type used as declaration name keeps declaration color`() {
+        // 边界：`type string int` 里第一个 string 是声明名，不能被内置类型规则抢走。
+        val toks = lex("type string int")
+        val first = toks.first { it.first == "string" }
+        assertEquals(GoxSyntaxHighlighter.TYPE_DECL, first.second)
+    }
+
     // ---- 枚举成员 ----
 
     @Test
@@ -132,6 +158,7 @@ class GoxSemanticHighlightingTest {
             GoxSyntaxHighlighter.FUNCTION_DECL,
             GoxSyntaxHighlighter.FUNCTION_CALL,
             GoxSyntaxHighlighter.TYPE_NAME,
+            GoxSyntaxHighlighter.BUILTIN_TYPE,
             GoxSyntaxHighlighter.STRUCT_NAME,
             GoxSyntaxHighlighter.TYPE_DECL,
             GoxSyntaxHighlighter.ENUM_NAME,

@@ -181,7 +181,11 @@ class GoxLexer : LexerBase() {
             isEnumMember(tokenStart) -> GoxSyntaxHighlighter.ENUM_MEMBER
             isJsxContext(tokenStart) -> GoxSyntaxHighlighter.JSX_TAG
             isJsxAttribute(pos) -> GoxSyntaxHighlighter.JSX_ATTRIBUTE
+            // 内置类型（string/int/bool…）：与变量名、自定义类型名都不同色。
+            // 放在声明/枚举/JSX 判定之后，避免 `type string …` / `enum` 成员等同名冲突。
+            // 后跟 '(' 时是类型转换（string(x)），按调用色更符合直觉，故排在 FUNCTION_CALL 之后。
             nextNonWhitespace(pos) == '(' -> GoxSyntaxHighlighter.FUNCTION_CALL
+            word in GoxSyntaxHighlighter.BUILTIN_TYPES -> GoxSyntaxHighlighter.BUILTIN_TYPE
             word[0].isUpperCase() -> GoxSyntaxHighlighter.TYPE_NAME
             else -> GoxSyntaxHighlighter.IDENTIFIER
         }

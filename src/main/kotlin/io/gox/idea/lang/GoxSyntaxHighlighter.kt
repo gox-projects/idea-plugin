@@ -44,6 +44,8 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         val FUNCTION_DECL = IElementType("GX_FUNCTION_DECL", GoxLanguage.INSTANCE)
         val FUNCTION_CALL = IElementType("GX_FUNCTION_CALL", GoxLanguage.INSTANCE)
         val TYPE_NAME = IElementType("GX_TYPE_NAME", GoxLanguage.INSTANCE)
+        // Go/GX 预声明内置类型（string/int/bool/error/any…）：与自定义类型名、变量名都区分开
+        val BUILTIN_TYPE = IElementType("GX_BUILTIN_TYPE", GoxLanguage.INSTANCE)
         val STRUCT_NAME = IElementType("GX_STRUCT_NAME", GoxLanguage.INSTANCE)
         val TYPE_DECL = IElementType("GX_TYPE_DECL", GoxLanguage.INSTANCE)
         val ENUM_NAME = IElementType("GX_ENUM_NAME", GoxLanguage.INSTANCE)
@@ -78,6 +80,7 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         val FUNCTION_DECL_KEY = coloredKey("GX_FUNCTION_DECL", 0x0550AE, 0x79C0FF)  // 蓝：函数/方法声明
         val FUNCTION_CALL_KEY = coloredKey("GX_FUNCTION_CALL", 0x8250DF, 0xD2A8FF)  // 紫：函数/方法调用
         val TYPE_NAME_KEY = coloredKey("GX_TYPE_NAME", 0x1A7F37, 0x7EE787)          // 绿：类型引用/大写名
+        val BUILTIN_TYPE_KEY = coloredKey("GX_BUILTIN_TYPE", 0x0086B3, 0x56B6C2)    // 蓝青：内置类型(string/int…)
         val STRUCT_NAME_KEY = coloredKey("GX_STRUCT_NAME", 0x0F766E, 0x2DD4BF)      // 青：结构体名
         val TYPE_DECL_KEY = coloredKey("GX_TYPE_DECL", 0x0E7490, 0x67E8F9)          // 浅青：类型声明别名
         val ENUM_NAME_KEY = coloredKey("GX_ENUM_NAME", 0x7E30A1, 0xDDB0F5)          // 紫粉：枚举名
@@ -106,6 +109,7 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
             FUNCTION_DECL to arrayOf(FUNCTION_DECL_KEY),
             FUNCTION_CALL to arrayOf(FUNCTION_CALL_KEY),
             TYPE_NAME to arrayOf(TYPE_NAME_KEY),
+            BUILTIN_TYPE to arrayOf(BUILTIN_TYPE_KEY),
             STRUCT_NAME to arrayOf(STRUCT_NAME_KEY),
             TYPE_DECL to arrayOf(TYPE_DECL_KEY),
             ENUM_NAME to arrayOf(ENUM_NAME_KEY),
@@ -122,6 +126,14 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         )
 
         val CONSTANTS: Set<String> = setOf("true", "false", "nil")
+
+        /** Go/GX 预声明类型：作为类型位（参数/字段/返回值）出现时用独立颜色。 */
+        val BUILTIN_TYPES: Set<String> = setOf(
+            "string", "bool", "byte", "rune", "error", "any", "comparable",
+            "int", "int8", "int16", "int32", "int64",
+            "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+            "float32", "float64", "complex64", "complex128",
+        )
     }
 }
 

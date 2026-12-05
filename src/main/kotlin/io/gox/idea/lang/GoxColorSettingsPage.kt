@@ -46,6 +46,7 @@ class GoxColorSettingsPage : ColorSettingsPage {
         AttributesDescriptor("Function declaration//方法声明", GoxSyntaxHighlighter.FUNCTION_DECL_KEY),
         AttributesDescriptor("Function call//方法调用", GoxSyntaxHighlighter.FUNCTION_CALL_KEY),
         AttributesDescriptor("Type name//类型引用", GoxSyntaxHighlighter.TYPE_NAME_KEY),
+        AttributesDescriptor("Built-in type//内置类型", GoxSyntaxHighlighter.BUILTIN_TYPE_KEY),
         AttributesDescriptor("Struct name//结构体名", GoxSyntaxHighlighter.STRUCT_NAME_KEY),
         AttributesDescriptor("Type declaration//类型声明", GoxSyntaxHighlighter.TYPE_DECL_KEY),
         AttributesDescriptor("Enum name//枚举名", GoxSyntaxHighlighter.ENUM_NAME_KEY),

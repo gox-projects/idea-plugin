@@ -36,6 +36,23 @@
         <!-- 词法语法高亮（平台内置 LSP 不做 semanticTokens 着色，必须由插件原生提供） -->
         <lang.syntaxHighlighterFactory language="GoX"
                                        implementationClass="io.gox.idea.lang.GoxSyntaxHighlighterFactory"/>
+        <!-- 最小 PSI：token 叶子级，供引用挂载（Ctrl+悬停下划线/Ctrl+Click 跳声明） -->
+        <!-- 最小 PSI：token 叶子级，供引用挂载（Ctrl+悬停下划线/Ctrl+Click 跳声明）。
+             注意：叶子类（GoxLeafElement，实现 PsiExternalReferenceHost）由
+             GoxParserDefinition 自身实现 ASTFactory 提供——PsiBuilderImpl 的
+             light tree → AST 转换只认 ParserDefinition instanceof ASTFactory，
+             lang.astFactory 扩展点在该路径不生效 -->
+        <lang.parserDefinition language="GoX"
+                               implementationClass="io.gox.idea.lang.GoxParserDefinition"/>
+        <!-- 同文件符号原生引用（model API）：Ctrl+悬停下划线 / Ctrl+Click；
+             旧版 PsiReference 贡献者保留，供 Find Usages 等旧管线使用 -->
+        <psi.symbolReferenceProvider
+                hostElementClass="io.gox.idea.lang.GoxLeafElement"
+                hostLanguage="GoX"
+                referenceClass="io.gox.idea.lang.GoxPsiSymbolReference"
+                implementationClass="io.gox.idea.lang.GoxSymbolReferenceProvider"/>
+        <psi.referenceContributor language="GoX"
+                                  implementation="io.gox.idea.lang.GoxReferenceContributor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>
         <!-- 设置页 -->
