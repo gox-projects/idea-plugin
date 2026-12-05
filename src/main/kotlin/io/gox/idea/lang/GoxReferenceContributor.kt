@@ -77,6 +77,8 @@ class GoxReference(element: PsiElement) : PsiReferenceBase<PsiElement>(element) 
  *  - 语义 token：FUNCTION_DECL / TYPE_NAME / TYPE_DECL / STRUCT_NAME /
  *    ENUM_NAME / ENUM_MEMBER —— 词法器已标注，直接采信；
  *  - IDENTIFIER 且前一个有效 token 是 var/const/sig/let —— 响应式/普通变量声明；
+ *  - IDENTIFIER 后紧跟 ':='（lexer 把 := 切成 ':' + '=' 两个 OPERATOR）——
+ *    短变量声明（text := ...）。缺了它 JSX 大括号里的 text 永远挂不上引用；
  *  - IDENTIFIER 在函数参数位（FUNCTION_DECL 后 '('/')' 之间，前导 '(' 或 ','）—— 参数声明。
  */
 object GoxDeclarations {
@@ -90,6 +92,8 @@ object GoxDeclarations {
         var prevSig = ""            // 上一个有效 token 文本
         var paramDepth = 0          // 函数参数括号深度（-1 = 不在参数区）
         var sawFunc = false
+        var pendingShortDecl = -1   // 疑似 ':=' 短声明的标识符起始偏移；-1 无
+        var pendingShortName = ""   // 该标识符文本
 
         if (lexer.tokenType == null) return null
         while (true) {
@@ -100,6 +104,23 @@ object GoxDeclarations {
             if (type != TokenType.WHITE_SPACE && type != GoxSyntaxHighlighter.LINE_COMMENT &&
                 type != GoxSyntaxHighlighter.BLOCK_COMMENT
             ) {
+                // 短变量声明判定：IDENTIFIER 后跟 ':' 再 '='（lexer 单字符切分，
+                // ':=' 不是单 token）。':' 处保持候选，'=' 收割，其余 token 重置。
+                if (pendingShortDecl >= 0) {
+                    when {
+                        tokText == ":" && type == GoxSyntaxHighlighter.OPERATOR -> {} // 保持候选
+                        tokText == "=" && type == GoxSyntaxHighlighter.OPERATOR -> {
+                            if (pendingShortName == name) return pendingShortDecl
+                            pendingShortDecl = -1
+                            pendingShortName = ""
+                        }
+                        else -> {
+                            pendingShortDecl = -1
+                            pendingShortName = ""
+                        }
+                    }
+                }
+
                 val isDecl = when {
                     type == GoxSyntaxHighlighter.FUNCTION_DECL ||
                         type == GoxSyntaxHighlighter.TYPE_NAME ||
@@ -130,6 +151,10 @@ object GoxDeclarations {
                         "(" -> paramDepth++
                         ")" -> paramDepth = 0
                     }
+                }
+                if (type == GoxSyntaxHighlighter.IDENTIFIER) {
+                    pendingShortDecl = start
+                    pendingShortName = tokText
                 }
                 prevSig = tokText
             }
