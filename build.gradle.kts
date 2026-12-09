@@ -62,6 +62,11 @@ dependencies {
             testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
         }
     }
+    // framework 桥梁产物（dev.remotepsi.*）：byId PSI 管线 + TcpSemanticRpcClient。
+    // 由 remote-psi-framework 仓编译打包；.gx 语言语义全在 gox-core/gxserver，
+    // 本插件只通过这个 jar 消费 framework 的 byId/RPC 能力（docs/24 §2.2）。
+    implementation(files("lib/remote-psi-runtime.jar"))
+
     // kotlin.test 断言（assertEquals/assertNull 等）
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")

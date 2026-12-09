@@ -36,23 +36,33 @@
         <!-- 词法语法高亮（平台内置 LSP 不做 semanticTokens 着色，必须由插件原生提供） -->
         <lang.syntaxHighlighterFactory language="GoX"
                                        implementationClass="io.gox.idea.lang.GoxSyntaxHighlighterFactory"/>
-        <!-- 最小 PSI：token 叶子级，供引用挂载（Ctrl+悬停下划线/Ctrl+Click 跳声明） -->
-        <!-- 最小 PSI：token 叶子级，供引用挂载（Ctrl+悬停下划线/Ctrl+Click 跳声明）。
-             注意：叶子类（GoxLeafElement，实现 PsiExternalReferenceHost）由
-             GoxParserDefinition 自身实现 ASTFactory 提供——PsiBuilderImpl 的
-             light tree → AST 转换只认 ParserDefinition instanceof ASTFactory，
-             lang.astFactory 扩展点在该路径不生效 -->
+        <!-- 词法级 fallback 树：未配置 gxserver 时工厂返回 null，平台用此 ParserDefinition
+             建 lexer-only 叶子树，词法高亮正常工作（纯降级路径，不承载语义）。 -->
         <lang.parserDefinition language="GoX"
                                implementationClass="io.gox.idea.lang.GoxParserDefinition"/>
-        <!-- 同文件符号原生引用（model API）：Ctrl+悬停下划线 / Ctrl+Click；
-             旧版 PsiReference 贡献者保留，供 Find Usages 等旧管线使用 -->
-        <psi.symbolReferenceProvider
-                hostElementClass="io.gox.idea.lang.GoxLeafElement"
-                hostLanguage="GoX"
-                referenceClass="io.gox.idea.lang.GoxPsiSymbolReference"
-                implementationClass="io.gox.idea.lang.GoxSymbolReferenceProvider"/>
-        <psi.referenceContributor language="GoX"
-                                  implementation="io.gox.idea.lang.GoxReferenceContributor"/>
+        <!-- P4：.gx 走 framework 桥梁的原生 PSI 树（轨 B NativeAstBuilder）。
+             GxFileViewProviderFactory 在打开 .gx 时同步 open gxserver 发布 Snapshot，
+             读 Snapshot 建真实 PSI 树 → 走 RemotePSI 语言 → framework 的 11 个
+             provider（跳转/hover/引用/重命名/语义高亮）自动生效，零按名扫描。
+             未配置 gxserver 时工厂返回 null，回退上面的 lexer-only 树（可降级）。 -->
+        <lang.fileViewProviderFactory language="GoX"
+                                      implementationClass="io.gox.idea.framework.GxFileViewProviderFactory"/>
+        <!-- 按名扫描的引用提供者已从接线中移除：语义跳转/hover/引用改由 framework
+             原生树 + gxserver 精确语义边承载（下方 RemotePSI provider）。
+             GoxReferenceContributor / GoxSymbolReferenceProvider / GoxDeclarations
+             源码与其单测保留但不再注册，不再进入 IDE 活动语义路径。 -->
+        <!-- framework 的 RemotePSI 语义 provider：GxFileViewProviderFactory 建出的原生树
+             携带 RemotePSI 语言，这些扩展点据此提供跳转/hover/查引用/重命名/语义高亮。
+             逻辑全在 framework jar（零语言语义），只经 RemotePsiContext 读 gxserver RPC。 -->
+        <gotoDeclarationHandler implementation="dev.remotepsi.psi.RemoteGotoDeclarationHandler"/>
+        <annotator language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteSemanticHighlightAnnotator"/>
+        <completion.contributor language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteCompletionContributor"/>
+        <lang.findUsagesProvider language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFindUsagesProvider"/>
+        <lang.documentationProvider language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteDocumentationProvider"/>
+        <lang.psiStructureViewFactory language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteStructureViewFactory"/>
+        <lang.foldingBuilder language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFoldingBuilder"/>
+        <lang.braceMatcher language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteBraceMatcher"/>
+        <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>
         <!-- 设置页 -->
@@ -60,5 +70,12 @@
                              instance="io.gox.idea.lsp.GoxSettingsConfigurable"
                              id="io.gox.idea.lsp.settings"
                              displayName="GoX"/>
+        <!-- P4：GX 语义后端装配（gxserver 子进程 + TcpSemanticRpcClient）。
+             配置 -Dgx.semantic.server/-Dgx.semantic.out 时启用；未配置则 disabled，
+             FileViewProviderFactory 返回 null，行为与改造前一致。 -->
+        <applicationService serviceImplementation="io.gox.idea.framework.GxSemanticService"/>
+        <!-- framework 的 PROJECT 级服务：GxFileViewProviderFactory 用它把 VirtualFile
+             绑定到 (SnapshotReader, rpc) 绑定，供原生树 provider 读取语义上下文。 -->
+        <projectService serviceImplementation="dev.remotepsi.psi.RemotePsiBridge"/>
     </extensions>
 </idea-plugin>
