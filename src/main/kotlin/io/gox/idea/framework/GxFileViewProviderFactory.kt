@@ -8,6 +8,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.FileViewProvider
 import com.intellij.psi.FileViewProviderFactory
 import com.intellij.psi.PsiManager
+import com.intellij.psi.SingleRootFileViewProvider
 import dev.remotepsi.nativeast.NativeAstBuilder
 import dev.remotepsi.nativeast.NativeTreeIndexer
 import dev.remotepsi.psi.ByidTreeService
@@ -44,11 +45,11 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
     ): FileViewProvider {
         // 内部建树重入：framework NativeAstBuilder.createFileFromText 会再次触发本工厂，
         // 用 BUILDING 标志断开递归（与 framework RemoteFileViewProviderFactory 同款）。
-        if (NativeAstBuilder.isBuilding()) return decline()
-        if (file.extension != "gx") return decline()
+        if (NativeAstBuilder.isBuilding()) return decline(manager, file, eventSystemEnabled)
+        if (file.extension != "gx") return decline(manager, file, eventSystemEnabled)
 
         val svc = GxSemanticService.getInstance()
-        if (!svc.enabled || svc.snapshotDir == null) return decline()
+        if (!svc.enabled || svc.snapshotDir == null) return decline(manager, file, eventSystemEnabled)
 
         val project: Project = manager.project
         val uri = file.url
@@ -63,29 +64,29 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
                 VfsUtilCore.loadText(file)
             } catch (t: Throwable) {
                 LOG.warn("load .gx source failed: ${file.path}", t)
-                return decline()
+                return decline(manager, file, eventSystemEnabled)
             }
             svc.ensureOpenAndPrefetch(documentId, uri, source, snapshotId, version, openSync = true)
         }
-        if (rpc == null) return decline()
+        if (rpc == null) return decline(manager, file, eventSystemEnabled)
 
         val snapPath = GxDocumentIdentity.snapshotPath(svc.snapshotDir!!.toString(), snapshotId)
         if (!Files.isRegularFile(snapPath)) {
             LOG.warn("gx snapshot missing: $snapPath")
-            return decline()
+            return decline(manager, file, eventSystemEnabled)
         }
 
         val reader = try {
             SnapshotReader.open(snapPath)
         } catch (t: Throwable) {
             LOG.warn("open gx snapshot failed: $snapPath", t)
-            return decline()
+            return decline(manager, file, eventSystemEnabled)
         }
         // 身份校验：快照的 documentId 必须与计算值一致，否则不接管。
         if (reader.documentId != documentId) {
             try { reader.close() } catch (ignored: Throwable) { }
             LOG.warn("gx snapshot documentId mismatch: ${reader.documentId} != $documentId")
-            return decline()
+            return decline(manager, file, eventSystemEnabled)
         }
 
         return try {
@@ -102,10 +103,19 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
         } catch (t: Throwable) {
             LOG.warn("build native GX PSI failed: ${file.path}", t)
             try { reader.close() } catch (ignored: Throwable) { }
-            decline()
+            decline(manager, file, eventSystemEnabled)
         }
     }
 
-    /** 不接管时返回 null（Java 平台允许；Kotlin override 签名非 null，故用平台类型转型）。 */
-    private fun decline(): FileViewProvider = null as FileViewProvider
+    /**
+     * 不接管时返回平台默认的 lexer-only Provider，走 GoxParserDefinition 建叶子树，
+     * 词法高亮与 LSP 诊断照常工作；后端缺失不会让 IDE 报错或让 .gx 文件从项目树消失。
+     *
+     * 注意：FileViewProviderFactory.createFileViewProvider 的返回被标注 @NotNull，
+     * 绝不能返回 null（Kotlin `null as FileViewProvider` 会抛 NPE，导致所有 .gx
+     * 文件建树失败）。平台只在「没有注册 factory」时才自建默认 Provider；既然本
+     * 扩展点已注册，就必须显式构造默认实现作降级。
+     */
+    private fun decline(manager: PsiManager, file: VirtualFile, eventSystemEnabled: Boolean): FileViewProvider =
+        SingleRootFileViewProvider(manager, file, eventSystemEnabled)
 }
