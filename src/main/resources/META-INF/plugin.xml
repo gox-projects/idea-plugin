@@ -66,10 +66,6 @@
              注意：这两个 EP 的 qualifiedName 属于 com.intellij.platform.backend.documentation
              命名空间（非 com.intellij），必须用完整限定名作为元素名注册，短名会被静默忽略。 -->
         <com.intellij.platform.backend.documentation.psiTargetProvider implementation="dev.remotepsi.psi.GxDocumentationTargetProvider"/>
-        <!-- 通用文档目标提供器：直接在 (PsiFile, offset) 层查 JNI hover。
-             IDEA 2026.2 的 TargetsKt 先无条件遍历本 EP，不依赖 target 元素查找链，
-             是 .gx 原生树 hover/Ctrl+Q 显示 fmt.Sprintf 真实签名的最可靠入口。 -->
-        <com.intellij.platform.backend.documentation.targetProvider implementation="dev.remotepsi.psi.GxFileDocumentationTargetProvider"/>
         <lang.psiStructureViewFactory language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteStructureViewFactory"/>
         <lang.foldingBuilder language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFoldingBuilder"/>
         <lang.braceMatcher language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteBraceMatcher"/>
@@ -83,5 +79,14 @@
         <!-- framework 的 PROJECT 级服务：GxFileViewProviderFactory 用它把 VirtualFile
              绑定到 (SnapshotReader, rpc) 绑定，供原生树 provider 读取语义上下文。 -->
         <projectService serviceImplementation="dev.remotepsi.psi.RemotePsiBridge"/>
+    </extensions>
+    <!-- DocumentationTargetProvider 必须用平台真实命名空间注册：
+         平台 EP 定义在 defaultExtensionNs="com.intellij.platform.backend" 下、短名
+         documentation.targetProvider。此前把它当作 com.intellij 命名空间下的完整名元素，
+         描述符加载期无法解析 → provider 从不实例化 → hover/Ctrl+Q 无提示。 -->
+    <extensions defaultExtensionNs="com.intellij.platform.backend">
+        <!-- 通用文档目标提供器：直接在 (PsiFile, offset) 层查 JNI hover，
+             不依赖 target 元素查找链，是 .gx 原生树 hover 显示 fmt.Sprintf 真实签名的入口。 -->
+        <documentation.targetProvider implementation="dev.remotepsi.psi.GxFileDocumentationTargetProvider"/>
     </extensions>
 </idea-plugin>

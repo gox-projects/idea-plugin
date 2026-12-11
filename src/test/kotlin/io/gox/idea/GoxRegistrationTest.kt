@@ -48,6 +48,22 @@ class GoxRegistrationTest : BasePlatformTestCase() {
             plugin.contains("io.gox.idea.framework.GxAnnotatorRegistrar"))
     }
 
+    fun `test documentation target providers use correct platform namespace`() {
+        // 回归：DocumentationTargetProvider EP 定义在 defaultExtensionNs="com.intellij.platform.backend"
+        // 下、短名 documentation.targetProvider。此前误写在 com.intellij 块内用完整名作元素名，
+        // 描述符加载期无法解析 → provider 从不实例化 → hover/Ctrl+Q 无提示（GUI 实测发现）。
+        val plugin = javaClass.classLoader.getResourceAsStream("META-INF/plugin.xml")
+            ?.bufferedReader()?.readText()
+            ?: throw AssertionError("plugin.xml not found on test classpath")
+
+        assertTrue("必须用 com.intellij.platform.backend 命名空间注册 documentation.targetProvider",
+            plugin.contains("<extensions defaultExtensionNs=\"com.intellij.platform.backend\">"))
+        assertTrue("必须注册 GxFileDocumentationTargetProvider 为 documentation.targetProvider",
+            plugin.contains("documentation.targetProvider implementation=\"dev.remotepsi.psi.GxFileDocumentationTargetProvider\""))
+        assertTrue("必须注册 GxDocumentationTargetProvider 为 psiTargetProvider",
+            plugin.contains("documentation.psiTargetProvider implementation=\"dev.remotepsi.psi.GxDocumentationTargetProvider\""))
+    }
+
     /**
      * 回归：未配置 gxserver（默认）时，.gx 文件必须仍能建出 PSI 视图。
      *
