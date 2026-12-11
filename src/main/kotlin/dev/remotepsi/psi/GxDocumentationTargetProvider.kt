@@ -1,12 +1,11 @@
 // IDEA 2026.2 新文档框架（DocumentationTarget）接入。
 //
-// 背景：新框架的 DocumentationManager.getProviderFromElement 只走
-// LanguageDocumentation.forLanguage(language)（即 lang.documentationProvider EP），
-// 且该 EP 的语言属性在插件描述符加载期解析——RemotePSI 语言是懒注册的，导致
-// lang.documentationProvider 从未生效（provider 类都不实例化）。
-// 官方新框架的正确扩展点是 com.intellij.platform.backend.documentation.psiTargetProvider：
-// 按元素提供 DocumentationTarget，不依赖 language 字符串解析。本类走这条路径，
-// 让 .gx 的 hover/Quick Documentation 显示 gxserver 预取的真实签名。
+// 背景：旧的 lang.documentationProvider 按 language 字符串解析，RemotePSI 语言是懒注册的，
+// 该 EP 在插件描述符加载期无法解析、provider 类从不实例化——hover 无提示。
+// 官方新框架的正确扩展点是 com.intellij.platform.backend.documentation.psiTargetProvider
+// （按元素提供 DocumentationTarget，不依赖 language 字符串解析），须用完整限定名注册。
+// 本类走这条路径，复用 RemoteDocumentationProvider.docHtml 读 JNI hover 缓存，
+// 让 .gx 的 hover/Quick Documentation 显示 gox-core 的真实签名（如 fmt.Sprintf）。
 package dev.remotepsi.psi
 
 import com.intellij.model.Pointer
@@ -24,10 +23,16 @@ import org.jetbrains.annotations.Nls
  * 复用 RemoteDocumentationProvider 的缓存读取逻辑（真实语义 hover → 静态壳降级）。
  */
 class GxDocumentationTargetProvider : PsiDocumentationTargetProvider {
-    override fun documentationTarget(element: PsiElement, originalElement: PsiElement?): DocumentationTarget? {
-        if (RemotePsiContext.of(element) == null) return null
-        return GxDocTarget(element.createSmartPointer())
+    // IDEA 2026.2 的 psiDocumentationTargets() 收集器调用的是 documentationTargets()（复数，
+    // 返回 List），不是 documentationTarget()（单数）。接口两者的默认实现互不委托——
+    // 只 override 单数版会导致本提供器永远不被调用（hover/Ctrl+Q 无提示）。必须 override 复数版。
+    override fun documentationTargets(element: PsiElement, originalElement: PsiElement?): List<DocumentationTarget> {
+        if (RemotePsiContext.of(element) == null) return emptyList()
+        return listOf(GxDocTarget(element.createSmartPointer()))
     }
+
+    override fun documentationTarget(element: PsiElement, originalElement: PsiElement?): DocumentationTarget? =
+        documentationTargets(element, originalElement).firstOrNull()
 
     private class GxDocTarget(private val elementPtr: SmartPsiElementPointer<PsiElement>) : DocumentationTarget {
         override fun createPointer(): Pointer<out DocumentationTarget> = PointerWrapper(elementPtr)

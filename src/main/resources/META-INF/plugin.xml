@@ -59,6 +59,19 @@
         <completion.contributor language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteCompletionContributor"/>
         <lang.findUsagesProvider language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFindUsagesProvider"/>
         <lang.documentationProvider language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteDocumentationProvider"/>
+        <!-- IDEA 2026.2 新文档框架：hover / Quick Documentation 走 DocumentationTarget EP。
+             RemotePSI 语言是懒注册的，旧的 lang.documentationProvider（上一行）在插件描述符
+             加载期无法按 language 字符串解析，provider 类从不实例化——导致 hover 无提示。
+             下面两个扩展点按 PsiElement / (PsiFile,offset) 直接提供 DocumentationTarget，
+             不依赖语言解析；复用 RemoteDocumentationProvider.docHtml 读 JNI hover 缓存
+             （fmt.Sprintf 真实签名，与 Ctrl+B 的 definitionCrossFile 同一份 gox-core 语义）。
+             注意：这两个 EP 的 qualifiedName 属于 com.intellij.platform.backend.documentation
+             命名空间（非 com.intellij），必须用完整限定名作为元素名注册，短名会被静默忽略。 -->
+        <com.intellij.platform.backend.documentation.psiTargetProvider implementation="dev.remotepsi.psi.GxDocumentationTargetProvider"/>
+        <!-- 通用文档目标提供器：直接在 (PsiFile, offset) 层查 JNI hover。
+             IDEA 2026.2 的 TargetsKt 先无条件遍历本 EP，不依赖 target 元素查找链，
+             是 .gx 原生树 hover/Ctrl+Q 显示 fmt.Sprintf 真实签名的最可靠入口。 -->
+        <com.intellij.platform.backend.documentation.targetProvider implementation="dev.remotepsi.psi.GxFileDocumentationTargetProvider"/>
         <lang.psiStructureViewFactory language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteStructureViewFactory"/>
         <lang.foldingBuilder language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFoldingBuilder"/>
         <lang.braceMatcher language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteBraceMatcher"/>
