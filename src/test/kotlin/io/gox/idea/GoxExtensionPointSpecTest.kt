@@ -24,14 +24,14 @@ class GoxExtensionPointSpecTest {
     }
 
     @Test
-    fun `built-in lsp module wiring is intact`() {
+    fun `idea side has no lsp client and JNI diagnostics annotator is registered`() {
         val plugin = readXml("META-INF/plugin.xml")
-        val lsp = readXml("META-INF/lsp.xml")
-        assertTrue("必须 optional 依赖官方 LSP 模块", plugin.contains("com.intellij.modules.lsp"))
-        assertTrue("必须提供 lsp.xml", plugin.contains("config-file=\"lsp.xml\""))
-        assertFalse("不得回退到 LSP4IJ", plugin.contains("lsp4ij"))
-        assertTrue("必须注册 serverSupportProvider", lsp.contains("platform.lsp.serverSupportProvider"))
-        assertTrue("必须注册 GoxLspServerSupportProvider", lsp.contains("io.gox.idea.lsp.GoxLspServerSupportProvider"))
+        assertFalse("IDEA 侧不得依赖官方 LSP 模块（gox-lsp 是 VSCode 前端）",
+            plugin.contains("com.intellij.modules.lsp"))
+        assertFalse("不得残留 lsp.xml", plugin.contains("lsp.xml"))
+        assertFalse("不得依赖 LSP4IJ", plugin.contains("lsp4ij"))
+        assertTrue("必须注册 JNI 诊断 annotator",
+            plugin.contains("io.gox.idea.framework.GxAnnotatorRegistrar"))
     }
 
     private fun readXml(name: String): String =

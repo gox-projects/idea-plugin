@@ -61,6 +61,8 @@ object GxNativeBridge {
     fun symbols(uri: String): List<Symbol>? = parseList(query("symbols", uri, 0, 0, 0, ""))
     fun completion(uri: String, line: Int, byteCol: Int): List<CompletionItem>? = parseList(query("completion", uri, line, byteCol, 0, ""))
     fun definitionCrossFile(uri: String, line: Int, byteCol: Int): FileDef? = parse(query("definitionCrossFile", uri, line, byteCol, 0, ""))
+    /** 实时诊断：走 gxcore 门面（与 VSCode LSP 同源），返回行/UTF-16 列区间供 annotator 报红。 */
+    fun diagnostics(uri: String): List<Diagnostic>? = parseList(query("diagnostics", uri, 0, 0, 0, ""))
 
     private inline fun <reified T> parse(json: String?): T? {
         if (json == null || json == "null") return null
@@ -87,6 +89,9 @@ object GxNativeBridge {
     data class CompletionItem(val name: String, val kind: Int, val detail: String?)
     data class FileDef(val uri: String, val line: Int, val col: Int, val name: String?,
                        val startUtf16: Int, val endUtf16: Int)
+    /** 诊断：Line 0 基；Utf16Col/EndUtf16Col 为行内 0 基 UTF-16 code unit 列。 */
+    data class Diagnostic(val line: Int, val utf16Col: Int, val endUtf16Col: Int,
+                          val code: String, val message: String, val severity: Int)
 
     // ---- 平台资源路径 ----
     private fun osPart(): String {

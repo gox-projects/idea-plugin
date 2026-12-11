@@ -13,7 +13,7 @@ import java.awt.Font
  * GX 的语法高亮器（词法级 + 轻量上下文语义）。
  *
  * IntelliJ 平台内置 LSP 不消费 semanticTokens 做语法着色，语法高亮必须由插件
- * 原生提供——这里用 GoxLexer 的分类实现着色，与 gox-lsp 的语义能力互补。
+ * 原生提供——这里用 GoxLexer 的分类实现着色，与 JNI 语义高亮 annotator 互补。
  *
  * 除基础 token（关键字/字符串/注释/数字/常量/运算符）外，还提供语义分级：
  * 函数声明、函数调用、类型名、枚举名、枚举成员各自独立配色；三种括号

@@ -73,7 +73,7 @@ class GoxReference(element: PsiElement) : PsiReferenceBase<PsiElement>(element) 
 /**
  * 同文件声明扫描：复用 GoxLexer 的分类结果，识别声明位置的标识符。
  *
- * 声明判定（与 gox-lsp 的 symbolMap 对齐）：
+ * 声明判定（与 gxcore 语义符号分类对齐）：
  *  - 语义 token：FUNCTION_DECL / TYPE_NAME / TYPE_DECL / STRUCT_NAME /
  *    ENUM_NAME / ENUM_MEMBER —— 词法器已标注，直接采信；
  *  - IDENTIFIER 且前一个有效 token 是 var/const/sig/let —— 响应式/普通变量声明；

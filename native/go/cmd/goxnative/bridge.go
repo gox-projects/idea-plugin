@@ -175,6 +175,16 @@ func GxCompletion(uri *C.char, line C.int, byteCol C.int) *C.char {
 	return jsonOrNil(items)
 }
 
+//export GxDiagnostics
+func GxDiagnostics(uri *C.char) *C.char {
+	defer func() { _ = recover() }()
+	diags, err := service.Diagnostics(C.GoString(uri))
+	if err != nil {
+		return nil
+	}
+	return jsonOrNil(diags)
+}
+
 //export GxDefinitionCrossFile
 func GxDefinitionCrossFile(uri *C.char, line C.int, byteCol C.int) *C.char {
 	defer func() { _ = recover() }()

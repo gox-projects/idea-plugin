@@ -143,6 +143,9 @@ func Java_io_gox_idea_nativebridge_GxNativeBridge_query(env *C.JNIEnv, cls C.jcl
 		out, err = service.CompletionAt(u, ln, bc)
 	case "definitionCrossFile":
 		out, err = service.DefinitionCrossFile(u, ln, bc)
+	case "diagnostics":
+		// 实时诊断：走 gxcore 门面（与 goxlsp 同源），返回行/UTF-16 列区间供 IDE 报红。
+		out, err = service.Diagnostics(u)
 	default:
 		return C.gx_null_jstr()
 	}

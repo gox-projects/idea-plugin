@@ -34,26 +34,18 @@ class GoxRegistrationTest : BasePlatformTestCase() {
         assertEquals(GoxFileType.INSTANCE, ft)
     }
 
-    fun `test built-in lsp module dependency and provider declared`() {
-        // 纯 XML 检查：验证官方 LSP 模块的接线，无需启动 IDE 或 LSP
-        fun read(name: String): String =
-            javaClass.classLoader.getResourceAsStream("META-INF/$name")
-                ?.bufferedReader()?.readText()
-                ?: throw AssertionError("$name not found on test classpath")
+    fun `test no lsp client wiring and diagnostic annotator registered`() {
+        // 纯 XML 检查：IDEA 侧的语义全部走 PSI/JNI，不得再外接 gox-lsp（那是 VSCode 前端）。
+        val plugin = javaClass.classLoader.getResourceAsStream("META-INF/plugin.xml")
+            ?.bufferedReader()?.readText()
+            ?: throw AssertionError("plugin.xml not found on test classpath")
 
-        val plugin = read("plugin.xml")
-        val lsp = read("lsp.xml")
-
-        assertTrue("plugin.xml 必须以 optional 方式依赖官方 LSP 模块",
-            plugin.contains("optional=\"true\"") && plugin.contains("com.intellij.modules.lsp"))
-        assertTrue("必须提供 config-file 指向 lsp.xml",
-            plugin.contains("config-file=\"lsp.xml\""))
-        assertTrue("不得再依赖 LSP4IJ",
-            !plugin.contains("com.redhat.devtools.lsp4ij"))
-        assertTrue("lsp.xml 必须注册 serverSupportProvider 扩展点",
-            lsp.contains("platform.lsp.serverSupportProvider"))
-        assertTrue("必须注册 GoxLspServerSupportProvider 实现",
-            lsp.contains("io.gox.idea.lsp.GoxLspServerSupportProvider"))
+        assertFalse("不得依赖官方 LSP 模块", plugin.contains("com.intellij.modules.lsp"))
+        assertFalse("不得有 lsp.xml config-file", plugin.contains("config-file=\"lsp.xml\""))
+        assertFalse("不得依赖 LSP4IJ", plugin.contains("lsp4ij"))
+        assertFalse("不得残留 gox-lsp 客户端接线", plugin.contains("GoxLspServerSupportProvider"))
+        assertTrue("必须注册 JNI 诊断 annotator",
+            plugin.contains("io.gox.idea.framework.GxAnnotatorRegistrar"))
     }
 
     /**
@@ -68,10 +60,14 @@ class GoxRegistrationTest : BasePlatformTestCase() {
         val vfile = myFixture.addFileToProject("decline.gx", "package main\n").virtualFile
         assertNotNull(vfile)
 
-        // FindViewProvider 会走 GxFileViewProviderFactory；gxserver 未配置时必须
-        // 返回非空默认 Provider，不得抛 NPE。
+        // FindViewProvider 会走 GxFileViewProviderFactory；必须返回非空 Provider，不得抛 NPE。
+        // .gx 可能建出 JNI 原生树（RemotePSI）或降级 lexer 树（GoX），故用 provider 自身的
+        // 语言取 PSI 根，两种路径都断言非空。
         val provider = PsiManager.getInstance(project).findViewProvider(vfile)
-        assertNotNull("未配置 gxserver 时 .gx 必须有非空 FileViewProvider", provider)
-        assertNotNull("必须能拿到 PSI 根", provider!!.getPsi(io.gox.idea.lang.GoxLanguage.INSTANCE))
+        assertNotNull(".gx 必须有非空 FileViewProvider", provider)
+        // .gx 可能建出原生树（RemotePSI）或降级 lexer 树（GoX）；遍历 provider 声明的
+        // 所有语言取 PSI 根，任一非空即可，仍断言"必须有 PSI 根"。
+        val psiRoot = provider!!.languages.firstNotNullOfOrNull { provider.getPsi(it) }
+        assertNotNull("必须能拿到 PSI 根", psiRoot)
     }
 }

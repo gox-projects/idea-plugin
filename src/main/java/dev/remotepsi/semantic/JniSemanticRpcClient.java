@@ -175,13 +175,43 @@ public final class JniSemanticRpcClient implements SemanticRpcClient {
 
     @Override
     public CompletableFuture<Void> prefetchDiagnostics(String u) {
+        // JNI 是进程内直调（微秒级），诊断在 annotate 时同步查即可，无需预取。
         return CompletableFuture.completedFuture(null);
     }
 
     @Override
     public Diagnostic[] diagnose(long snap, long ver, String u) {
-        // GX 诊断走平台 LSP/Annotator 链路，此处不重复提供。
-        return new Diagnostic[0];
+        if (stale(snap, ver)) return new Diagnostic[0];
+        // 走 gxcore 协议无关诊断门面（与 gox-lsp/VSCode 同源同规则）。
+        // Go 侧返回 0 基行 + 行内 UTF-16 列；此处换成整篇 UTF-16 offset 供 annotator 报红。
+        String json = GxNativeBridge.INSTANCE.query("diagnostics", uri, 0, 0, 0, "");
+        JsonArray a = arr(json);
+        if (a == null) return new Diagnostic[0];
+        List<Diagnostic> out = new ArrayList<>();
+        for (JsonElement e : a) {
+            JsonObject o = e.getAsJsonObject();
+            int line = asInt(o, "line");
+            int col = asInt(o, "utf16Col");
+            int endCol = asInt(o, "endUtf16Col");
+            int start = lineColOffset(line, col);
+            int end = lineColOffset(line, Math.max(endCol, col + 1));
+            out.add(new Diagnostic(start, end, asInt(o, "severity"),
+                    asStr(o, "message"), asStr(o, "code"), "gox-core"));
+        }
+        return out.toArray(new Diagnostic[0]);
+    }
+
+    /** (0 基行, 行内 UTF-16 code unit 列) → 整篇 UTF-16 offset；越界夹到文本末尾。 */
+    private int lineColOffset(int line, int col) {
+        int lineStart = 0; // 第 0 行首
+        int curLine = 0;
+        while (curLine < line && lineStart < source.length()) {
+            int nl = source.indexOf('\n', lineStart);
+            if (nl < 0) return source.length(); // 行号超出
+            lineStart = nl + 1;
+            curLine++;
+        }
+        return Math.min(lineStart + Math.max(col, 0), source.length());
     }
 
     // ---- JSON helpers ----

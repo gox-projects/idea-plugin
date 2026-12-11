@@ -10,11 +10,15 @@ import dev.remotepsi.reader.SnapshotReader;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * 远程 PSI 诊断 Annotator（硬切后操作原生 PSI 树）。
+ * GoX 实时诊断 Annotator（操作原生 PSI 树）。
  *
- * <p>诊断由 Go 后端异步预取，本地只查缓存；EDT/Read Action 内绝不发起同步 RPC。
- * 上下文（snapshotId/version/rpc）经 {@link RemotePsiContext} 从原生 PsiFile 读取，
- * 不再依赖任何影子 PSI 类型。
+ * <p>诊断经 JNI 走 gxcore 门面（与 gox-lsp/VSCode 同源同规则），本地在 annotate 时
+ * 同步读取：{@link SemanticRpcClient#diagnose} 在 JNI 实现里是进程内直调（微秒级），
+ * 无外部 RPC。上下文（snapshotId/version/rpc）经 {@link RemotePsiContext} 从原生 PsiFile
+ * 读取，不依赖任何影子 PSI 类型。
+ *
+ * <p>注册方式：由 {@code GxAnnotatorRegistrar} 运行期显式注册到 RemotePSI 语言单例
+ * （该语言懒创建，plugin.xml 按 language 字符串注册会在描述符加载期解析失败）。
  */
 public final class RemoteDiagnosticAnnotator implements Annotator {
     @Override

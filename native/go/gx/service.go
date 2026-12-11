@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/robertpanvip/gox-core/pkg/compiler"
 	gxcore "github.com/robertpanvip/gox-core/pkg/gxcore"
 	"remote-psi/runtime-go/semantic"
 	"remote-psi/runtime-go/snapshot"
@@ -339,6 +340,47 @@ func (s *Service) References(uri string, line, byteCol int) ([]RefOut, error) {
 			continue
 		}
 		out = append(out, RefOut{NodeID: rid, StartUtf16: sym.StartUtf16, EndUtf16: sym.EndUtf16})
+	}
+	return out, nil
+}
+
+// DiagnosticOut 是一条给 IDE annotator 消费的诊断。
+// Line 为 0 基行；Utf16Col 为 0 基 UTF-16 code unit 列（IDE Document 基准），
+// 由 gxcore 的 UTF-8 字节列换算而来，配合 EndUtf16Col 标出报红区间。
+type DiagnosticOut struct {
+	Line         int    `json:"line"`
+	Utf16Col     int    `json:"utf16Col"`
+	EndUtf16Col  int    `json:"endUtf16Col"`
+	Code         string `json:"code"`
+	Message      string `json:"message"`
+	Severity     int    `json:"severity"` // 1=Error 2=Warning
+}
+
+// Diagnostics 返回该文档的实时诊断。底层走 gxcore.Diagnostics（协议无关门面），
+// 与 gox-lsp（VSCode）同源同规则；这里只把 UTF-8 字节列换算成 UTF-16 列供 IDE 报红。
+// 诊断按文档重算（不缓存）：gxcore 诊断快，且避免编辑后用到旧结果。
+func (s *Service) Diagnostics(uri string) ([]DiagnosticOut, error) {
+	d, err := s.getDoc(uri)
+	if err != nil {
+		return nil, err
+	}
+	raw := gxcore.Diagnostics(d.text)
+	out := make([]DiagnosticOut, 0, len(raw))
+	lines := strings.Split(strings.ReplaceAll(d.text, "\r\n", "\n"), "\n")
+	for _, g := range raw {
+		lineText := ""
+		if g.Line >= 0 && g.Line < len(lines) {
+			lineText = lines[g.Line]
+		}
+		col := compiler.ByteColToUtf16Col(lineText, g.Col)
+		out = append(out, DiagnosticOut{
+			Line:        g.Line,
+			Utf16Col:    col,
+			EndUtf16Col: col + 1, // 点诊断至少覆盖一个 code unit，保证波浪线可见
+			Code:        g.Code,
+			Message:     g.Message,
+			Severity:    g.Severity,
+		})
 	}
 	return out, nil
 }

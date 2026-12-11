@@ -293,7 +293,10 @@ class NativeAstBuilder {
         reader: dev.remotepsi.reader.SnapshotReader, rpc: SemanticRpcClient
     ): NativeBuildResult {
         ensureRegistered()
-        val provider = NativeFileViewProvider(PsiManager.getInstance(project), vf, false, RemoteLang.INSTANCE, reader, rpc)
+        // eventSystemEnabled=true：编辑器后台高亮（TextEditorBackgroundHighlighter /
+        // annotator / daemon）依赖 PsiDocumentManager 监听文档事件；false 会让平台拒绝
+        // 为该 provider 建立高亮会话，导致诊断/补全/语义高亮全部不触发（GUI 实测确认）。
+        val provider = NativeFileViewProvider(PsiManager.getInstance(project), vf, true, RemoteLang.INSTANCE, reader, rpc)
         buildFileIn(provider, ctx)
         // 同 BUG-3：只读取回已建好的 PsiFile，避免 public getPsi() 的 setViewProvider 写。
         val psiFile = provider.getBuildPsi()

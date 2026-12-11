@@ -4,28 +4,22 @@
     <vendor url="https://github.com/gox-projects/idea-plugin">gox-projects</vendor>
 
     <description><![CDATA[
-        <p>GoX (<code>.gx</code>) language support powered by <code>gox-lsp</code>.</p>
+        <p>GoX (<code>.gx</code>) language support powered by <code>gox-core</code> — integrated
+        in-process via JNI. No external language server or helper process is required.</p>
         <ul>
-          <li>Real-time diagnostics from the GX compiler</li>
-          <li>Code completion</li>
-          <li>Goto definition / find references / type definition / implementations</li>
-          <li>Hover documentation</li>
-          <li>Signature help, inlay hints, rename, formatting and more</li>
+          <li>Native PSI: syntax highlighting, goto definition, find references, rename</li>
+          <li>Real-time diagnostics from the GX compiler (via the gxcore Diagnostics facade)</li>
+          <li>Code completion, hover documentation, signature help and semantic highlighting</li>
         </ul>
         <p><b>Requirements:</b></p>
         <ul>
           <li><b>IntelliJ IDEA Ultimate 2026.2+</b> (build 262.8665+) — compiled with JDK 25 and
-          requires the IDE's bundled JBR 25 (2025.x on JBR 21 cannot load it). The plugin uses the
-          IntelliJ Platform's built-in <code>com.intellij.modules.lsp</code> API. No third-party
-          LSP plugin is needed.</li>
-          <li>A <code>gox-lsp</code> executable — configure its path in
-          <b>Settings | Languages & Frameworks | GoX</b>, or let the plugin auto-detect it from PATH.</li>
+          requires the IDE's bundled JBR 25 (2025.x on JBR 21 cannot load it). The embedded native
+          library (<code>libgoxnative</code>) is bundled with the plugin; nothing else to install.</li>
         </ul>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
-    <!-- 官方内置 LSP API：optional 依赖，相关扩展放在 lsp.xml，只在带 LSP 模块的 IDE 上加载 -->
-    <depends optional="true" config-file="lsp.xml">com.intellij.modules.lsp</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <!-- .gx 文件类型 -->
@@ -57,6 +51,9 @@
              逻辑全在 framework jar（零语言语义），只经 RemotePsiContext 读 gxserver RPC。 -->
         <gotoDeclarationHandler implementation="dev.remotepsi.psi.RemoteGotoDeclarationHandler"/>
         <annotator language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteSemanticHighlightAnnotator"/>
+        <!-- 实时诊断 annotator 由 GxAnnotatorRegistrar 运行期注册：RemotePSI 是懒创建语言，
+             按 language 字符串在描述符加载期注册会解析失败（annotator 永不触发）。 -->
+        <postStartupActivity implementation="io.gox.idea.framework.GxAnnotatorRegistrar"/>
         <completion.contributor language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteCompletionContributor"/>
         <lang.findUsagesProvider language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFindUsagesProvider"/>
         <lang.documentationProvider language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteDocumentationProvider"/>
@@ -79,11 +76,6 @@
         <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>
-        <!-- 设置页 -->
-        <projectConfigurable parentId="language"
-                             instance="io.gox.idea.lsp.GoxSettingsConfigurable"
-                             id="io.gox.idea.lsp.settings"
-                             displayName="GoX"/>
         <!-- P4：GX 语义后端装配（gxserver 子进程 + TcpSemanticRpcClient）。
              配置 -Dgx.semantic.server/-Dgx.semantic.out 时启用；未配置则 disabled，
              FileViewProviderFactory 返回 null，行为与改造前一致。 -->

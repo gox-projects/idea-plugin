@@ -7,7 +7,7 @@ import com.intellij.psi.TokenType
 /**
  * GX 的手写词法分析器（Go 语法 + GX 语法糖：pub / enum / is 守卫 / JSX / 模板字符串 / `?` 错误传播）。
  *
- * 只做词法分类，供 SyntaxHighlighter 上色；语义完全交给 gox-lsp。
+ * 只做词法分类，供 SyntaxHighlighter 上色；语义由 gxcore → JNI 原生 PSI 提供。
  * 不用 JFlex 生成器，避免构建期代码生成的额外依赖。
  *
  * 模板字符串（规范 §6）必须是「有状态」词法：反引号静态段是 STRING，

@@ -67,6 +67,24 @@ func main() {
     }
 
     @Test
+    fun `diagnostics report syntax errors with utf16 columns`() {
+        assertTrue("native available", GxNativeBridge.available)
+        val badUri = "file:///jni/bad.gx"
+        val badSrc = "package main\nfunc demo() {\n  var x =\n}\n"
+        GxNativeBridge.open(badUri, badSrc, 3L, 9002L, 7002L)
+        val diags = GxNativeBridge.diagnostics(badUri)
+        assertNotNull("diagnostics non-null", diags)
+        assertTrue("syntax error reported", diags!!.isNotEmpty())
+        assertTrue("has parse code", diags.any { it.code == "parse" })
+        assertTrue("severity error", diags.all { it.severity == 1 })
+        assertTrue("utf16 range valid", diags.all { it.utf16Col >= 0 && it.endUtf16Col > it.utf16Col })
+        // 干净源码无诊断
+        val cleanUri = "file:///jni/clean.gx"
+        GxNativeBridge.open(cleanUri, src, 3L, 9003L, 7003L)
+        assertTrue("clean source no diagnostics", GxNativeBridge.diagnostics(cleanUri)!!.isEmpty())
+    }
+
+    @Test
     fun `panic in Go is recovered not crashing JVM`() {
         assertTrue("native available", GxNativeBridge.available)
         // 该测试验证崩溃纪律：即使内部异常，JVM 仍存活（若 SIGABRT 整个测试进程会直接死）。
