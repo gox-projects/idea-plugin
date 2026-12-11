@@ -10,9 +10,15 @@
 package io.gox.idea.nativepsi;
 
 import com.intellij.lang.LanguageParserDefinitions;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.FileViewProvider;
+import com.intellij.psi.FileViewProviderFactory;
+import com.intellij.psi.LanguageFileViewProviders;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileFactory;
+import com.intellij.psi.PsiManager;
+import com.intellij.psi.SingleRootFileViewProvider;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.gox.idea.lang.GoxLanguage;
@@ -39,6 +45,18 @@ public class GxNativePsiPocTest extends BasePlatformTestCase {
         // 把原生 ParserDefinition 注册到 GoX 语言（覆盖 lexer-only 降级树）
         LanguageParserDefinitions.INSTANCE.addExplicitExtension(
                 GoxLanguage.Companion.getINSTANCE(), new GxNativeParserDefinition());
+        // 关键隔离：覆盖生产注册的 GxFileViewProviderFactory（它会把 .gx 劫持成 RemotePSI 树），
+        // 让 createFileFromText 走平台标准 provider，从而由上面的 GxNativeParserDefinition 建 GoX 原生树。
+        // 这正是灰度切换「禁用 framework provider、启用 native parserDefinition」语义的测试版。
+        LanguageFileViewProviders.INSTANCE.addExplicitExtension(
+                GoxLanguage.Companion.getINSTANCE(), new FileViewProviderFactory() {
+                    @Override
+                    public FileViewProvider createFileViewProvider(
+                            VirtualFile file, com.intellij.lang.Language language,
+                            PsiManager manager, boolean eventSystemEnabled) {
+                        return new SingleRootFileViewProvider(manager, file, eventSystemEnabled);
+                    }
+                });
     }
 
     public void testFlatParseJniReturnsNodes() {

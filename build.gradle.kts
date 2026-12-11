@@ -104,6 +104,11 @@ tasks.test {
     useJUnit()
     // 无头 CI 环境没有 X11；IDEA 平台测试需显式 headless，否则 AWT 初始化失败
     systemProperty("java.awt.headless", "true")
+    // 原生 PSI 平台测试需要 .so 绝对路径；由命令行 -Dgx.poc.native.so=... 透传给测试 JVM。
+    // 未指定时不设置，避免影响不依赖 JNI 的其余测试。
+    System.getProperty("gx.poc.native.so")?.let {
+        systemProperty("gx.poc.native.so", it)
+    }
 }
 
 intellijPlatform {

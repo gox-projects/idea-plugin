@@ -60,18 +60,22 @@ object GxFlatPlanFactory {
         val tokStart = IntArray(tokens.size) { tokens[it].startUtf16 }
         val tokEnd = IntArray(tokens.size) { tokens[it].endUtf16 }
 
-        // ② 事件流：ADV 由 Tokens[] 按 offset 序驱动（只非空白/注释）；
+        // ② 事件流：ADV 由 Tokens[] 按 offset 序驱动。
+        //    关键（平台测试实测）：PsiBuilder 要求 lexer 吐出的【每个】token 都被
+        //    advanceLexer() 消费，否则 prepareLightTree 报 "Tokens [...] were not
+        //    inserted into the tree"。空白/注释 token 也必须有 ADV——PsiBuilder 在
+        //    advance 到 WHITE_SPACE/COMMENT 类型时会自动把它们作为叶子插入当前 marker
+        //    （由 getWhitespaceTokens()/getCommentTokens() 声明），无需显式建结构节点。
         //    START/END 由 Nodes[] 结构树的 DFS 生成——嵌套严格合法（区间排序会因
         //    共享区间/覆盖型锚点错乱，已实测）。DFS 中按 offset 把 ADV 补到最深的
         //    合适节点内，保证每个 token 归属正确且 PsiBuilder 栈式 mark/done 配对。
         val byIndex = HashMap<Int, GxFlatNative.FlatNode>(nodes.size * 2)
         for (n in nodes) byIndex[n.index] = n
 
-        // 非空白 token 的 (offset, type)，按源码序（Tokens[] 本身已有序）
+        // 全部 token 的 (offset, type)，按源码序（Tokens[] 本身已有序）
         val advOff = ArrayList<Int>()
         val advType = ArrayList<IElementType>()
         for (t in tokens) {
-            if (t.kind == 0 || t.kind == 1 || t.kind == 7) continue
             advOff.add(t.startUtf16)
             advType.add(tokType[t.index])
         }
