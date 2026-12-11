@@ -85,6 +85,26 @@ func main() {
     }
 
     @Test
+    fun `format reformats jsx and keeps go unchanged`() {
+        assertTrue("native available", GxNativeBridge.available)
+        // 含 JSX 的乱格式源码：子元素应与 return 同层逐行缩进
+        val jsx = "package ui\nfunc view() any {\nreturn <div><span>hi</span></div>\n}\n"
+        val r = GxNativeBridge.format(jsx)
+        assertNotNull("format result non-null", r)
+        assertTrue("jsx changed", r!!.changed)
+        assertTrue("children indented", r.text.contains("    <span>hi</span>"))
+        // 幂等：二次格式化不再变化
+        val r2 = GxNativeBridge.format(r.text)
+        assertNotNull(r2)
+        assertTrue("format idempotent", !r2!!.changed)
+        // 纯 Go 源码原样保留（gox-core 设计：Go 片段交开发者书写）
+        val go = "package main\nfunc main() {}\n"
+        val rg = GxNativeBridge.format(go)
+        assertNotNull(rg)
+        assertTrue("go unchanged", !rg!!.changed && rg.text == go)
+    }
+
+    @Test
     fun `panic in Go is recovered not crashing JVM`() {
         assertTrue("native available", GxNativeBridge.available)
         // 该测试验证崩溃纪律：即使内部异常，JVM 仍存活（若 SIGABRT 整个测试进程会直接死）。

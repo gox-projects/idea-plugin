@@ -385,6 +385,21 @@ func (s *Service) Diagnostics(uri string) ([]DiagnosticOut, error) {
 	return out, nil
 }
 
+// FormatOut 是格式化结果。Text 是排版后的完整源码；Changed 表示是否发生变化。
+type FormatOut struct {
+	Text    string `json:"text"`
+	Changed bool   `json:"changed"`
+}
+
+// Format 格式化 GX 源码全文（与 VSCode LSP / gox fmt CLI 同源的 compiler.Format）。
+//
+// src 由调用方传入编辑器当前文档全文（而非 open 时的 d.text 快照），
+// 确保格式化基于用户最新编辑内容。空源码原样返回。
+func (s *Service) Format(src string) (*FormatOut, error) {
+	out := gxcore.Format(src)
+	return &FormatOut{Text: out, Changed: out != src}, nil
+}
+
 // SemanticTokens 返回全部符号的语义高亮区间。
 func (s *Service) SemanticTokens(uri string) ([]semantic.SemanticToken, error) {
 	d, err := s.getDoc(uri)

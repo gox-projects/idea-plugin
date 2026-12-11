@@ -72,6 +72,9 @@
         <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>
+        <!-- GX 格式化：ExternalFormatProcessor 按 PsiFile 动态判定（.gx + JNI 可用），
+             不依赖 RemotePSI 懒注册语言；格式化全文走 gxcore.Format（与 VSCode LSP / CLI 同源）。 -->
+        <externalFormatProcessor implementation="io.gox.idea.format.GxExternalFormatProcessor"/>
         <!-- P4：GX 语义后端装配（gxserver 子进程 + TcpSemanticRpcClient）。
              配置 -Dgx.semantic.server/-Dgx.semantic.out 时启用；未配置则 disabled，
              FileViewProviderFactory 返回 null，行为与改造前一致。 -->

@@ -74,7 +74,10 @@ class NativeFileViewProvider @JvmOverloads constructor(
      */
     override fun createCopy(@NotNull virtualFile: VirtualFile): @NotNull SingleRootFileViewProvider {
         val source = ctx ?: NativeAstBuilder.contextOf(snapshot)
-        val copy = NativeFileViewProvider(manager, virtualFile, isEventSystemEnabled, lang, snapshot, rpc, source)
+        // 平台契约：被 reparse 的 copied provider 必须 non-physical（eventSystemEnabled=false），
+        // 否则 BlockSupportImpl.makeFullParse 抛 "Copied view provider must be non-physical"。
+        // 格式化写回 VFS 后 reload 走 reparse，需要这个契约才能干净重建。
+        val copy = NativeFileViewProvider(manager, virtualFile, false, lang, snapshot, rpc, source)
         NativeAstBuilder.buildFileIn(copy, source)
         return copy
     }

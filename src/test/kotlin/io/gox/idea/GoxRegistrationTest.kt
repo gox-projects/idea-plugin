@@ -64,6 +64,14 @@ class GoxRegistrationTest : BasePlatformTestCase() {
             plugin.contains("documentation.psiTargetProvider implementation=\"dev.remotepsi.psi.GxDocumentationTargetProvider\""))
     }
 
+    fun `test gx external format processor registered`() {
+        val plugin = javaClass.classLoader.getResourceAsStream("META-INF/plugin.xml")
+            ?.bufferedReader()?.readText()
+            ?: throw AssertionError("plugin.xml not found on test classpath")
+        assertTrue("必须注册 GX 格式化器（externalFormatProcessor，零语言依赖）",
+            plugin.contains("externalFormatProcessor implementation=\"io.gox.idea.format.GxExternalFormatProcessor\""))
+    }
+
     /**
      * 回归：未配置 gxserver（默认）时，.gx 文件必须仍能建出 PSI 视图。
      *

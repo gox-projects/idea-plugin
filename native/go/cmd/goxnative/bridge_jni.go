@@ -146,6 +146,10 @@ func Java_io_gox_idea_nativebridge_GxNativeBridge_query(env *C.JNIEnv, cls C.jcl
 	case "diagnostics":
 		// 实时诊断：走 gxcore 门面（与 goxlsp 同源），返回行/UTF-16 列区间供 IDE 报红。
 		out, err = service.Diagnostics(u)
+	case "format":
+		// 格式化全文：extra 携带编辑器当前文档源码（非 open 快照），
+		// 走 gxcore.Format（与 VSCode LSP / gox fmt CLI 同源的 compiler.Format）。
+		out, err = service.Format(x)
 	default:
 		return C.gx_null_jstr()
 	}

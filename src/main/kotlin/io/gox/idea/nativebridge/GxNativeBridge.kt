@@ -63,6 +63,8 @@ object GxNativeBridge {
     fun definitionCrossFile(uri: String, line: Int, byteCol: Int): FileDef? = parse(query("definitionCrossFile", uri, line, byteCol, 0, ""))
     /** 实时诊断：走 gxcore 门面（与 VSCode LSP 同源），返回行/UTF-16 列区间供 annotator 报红。 */
     fun diagnostics(uri: String): List<Diagnostic>? = parseList(query("diagnostics", uri, 0, 0, 0, ""))
+    /** 格式化全文：src 为编辑器当前文档源码，走 gxcore.Format（与 VSCode LSP / gox fmt CLI 同源）。 */
+    fun format(src: String): FormatResult? = parse(query("format", "", 0, 0, 0, src))
 
     private inline fun <reified T> parse(json: String?): T? {
         if (json == null || json == "null") return null
@@ -92,6 +94,8 @@ object GxNativeBridge {
     /** 诊断：Line 0 基；Utf16Col/EndUtf16Col 为行内 0 基 UTF-16 code unit 列。 */
     data class Diagnostic(val line: Int, val utf16Col: Int, val endUtf16Col: Int,
                           val code: String, val message: String, val severity: Int)
+    /** 格式化结果：text 为排版后全文，changed 表示是否发生变化。 */
+    data class FormatResult(val text: String, val changed: Boolean)
 
     // ---- 平台资源路径 ----
     private fun osPart(): String {
