@@ -48,7 +48,20 @@ object GxFlatNative {
     data class FlatResult(
         @SerializedName("source") val source: String,
         @SerializedName("nodes") val nodes: List<FlatNode>,
+        @SerializedName("tokens") val tokens: List<FlatToken>,
         @SerializedName("count") val count: Int,
+    )
+
+    /** 独立词法流 token（compiler.AllTokens），连续覆盖全文，lexer 唯一 token 源。 */
+    data class FlatToken(
+        @SerializedName("index") val index: Int,
+        @SerializedName("kind") val kind: Int,
+        @SerializedName("kindName") val kindName: String,
+        @SerializedName("startUtf16") val startUtf16: Int,
+        @SerializedName("endUtf16") val endUtf16: Int,
+        @SerializedName("startByte") val startByte: Int,
+        @SerializedName("endByte") val endByte: Int,
+        @SerializedName("text") val text: String,
     )
 
     data class FlatNode(

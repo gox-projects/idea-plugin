@@ -9,6 +9,7 @@ package io.gox.idea.nativepsi
 
 import com.intellij.lang.ASTNode
 import com.intellij.psi.PsiElement
+import com.intellij.psi.TokenType
 import com.intellij.psi.tree.IElementType
 import com.intellij.psi.tree.IFileElementType
 import com.intellij.psi.tree.TokenSet
@@ -41,6 +42,20 @@ object GxNativeElementTypes {
     @Synchronized
     fun leaf(kindName: String): IElementType =
         leafCache.getOrPut(kindName) { GxLeafElementType(kindName) }
+
+    /**
+     * 词法 token（来自独立 Tokens[]，compiler.Kind）：
+     *   - Space/Newline → 平台 WHITE_SPACE（PsiBuilder 自动跳过，不进结构树）
+     *   - Comment      → 独立叶子类型
+     *   - 其余（Ident/Number/String/Operator/...）→ 按 kindName 的叶子类型
+     */
+    @JvmStatic
+    @Synchronized
+    fun lexToken(kind: Int, kindName: String): IElementType = when (kind) {
+        0, 1 -> TokenType.WHITE_SPACE   // Space, Newline
+        7 -> leaf("COMMENT")
+        else -> leaf(kindName)
+    }
 
     /** 叶子 token 集合（供 ParserDefinition.getWhitespaceTokens 之外的引用挂载判断）。 */
     @JvmStatic

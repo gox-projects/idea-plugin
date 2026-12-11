@@ -42,7 +42,8 @@ class GxNativeParserDefinition : ParserDefinition {
 
     override fun getFileNodeType(): IFileElementType = GxNativeElementTypes.FILE
     override fun getWhitespaceTokens(): TokenSet = TokenSet.create(TokenType.WHITE_SPACE)
-    override fun getCommentTokens(): TokenSet = TokenSet.EMPTY
+    // COMMENT token 也交给 PsiBuilder 自动跳过（GxFlatPlan 不为空白/注释发 ADV）
+    override fun getCommentTokens(): TokenSet = TokenSet.create(GxNativeElementTypes.leaf("COMMENT"))
     override fun getStringLiteralElements(): TokenSet = TokenSet.EMPTY
 
     override fun createElement(node: ASTNode): PsiElement = GxNativePsiElement(node)
