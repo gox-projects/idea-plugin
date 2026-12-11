@@ -40,7 +40,17 @@ import (
 	"unsafe"
 
 	"remote-psi/runtime-go/gx"
+	"remote-psi/runtime-go/semantic"
 )
+
+// symbolOut 是 semantic.Symbol 的小写 tag 镜像，供 Java Gson 驼峰映射。
+type symbolOut struct {
+	Name       string `json:"name"`
+	Kind       int    `json:"kind"`
+	Role       int    `json:"role"`
+	StartUtf16 uint32 `json:"startUtf16"`
+	EndUtf16   uint32 `json:"endUtf16"`
+}
 
 func jstrGo(e *C.JNIEnv, s C.jstring) string {
 	if unsafe.Pointer(s) == nil {
@@ -102,7 +112,20 @@ func Java_io_gox_idea_nativebridge_GxNativeBridge_query(env *C.JNIEnv, cls C.jcl
 	case "semanticTokens":
 		out, err = service.SemanticTokens(u)
 	case "symbols":
-		out, err = service.Symbols(u)
+		// semantic.Symbol 的 JSON 字段是大写（无 json tag）；转成小写 tag 的 DTO
+		// 以匹配 Java 侧 Gson 的驼峰字段名。
+		var syms []semantic.Symbol
+		syms, err = service.Symbols(u)
+		if err == nil {
+			conv := make([]symbolOut, 0, len(syms))
+			for _, s := range syms {
+				conv = append(conv, symbolOut{
+					Name: s.Name, Kind: s.Kind, Role: s.Role,
+					StartUtf16: s.StartUtf16, EndUtf16: s.EndUtf16,
+				})
+			}
+			out = conv
+		}
 	case "completion":
 		out, err = service.CompletionAt(u, ln, bc)
 	case "definitionCrossFile":

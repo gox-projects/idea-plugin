@@ -69,4 +69,5 @@ gox-core 语义层编成 `.so`，通过 JNI 在 IDEA 进程内调用。Snapshot 
 - [ ] 阶段 A：内嵌 Go 模块 + cgo 导出层，编译 `libgoxnative.so`，验证符号
 - [x] 阶段 B：移植 19 类 + SnapshotReader.fromBytes + JniSemanticRpcClient + GxNativeBridge（118 源 kotlinc 编译通过）
 - [x] 阶段 C：build.gradle 打包 .so（processResources 产出 native/<os>-<arch>/）、去 framework jar
-- [ ] 阶段 D：单测 + IDEA 上机实测，推送分支
+- [x] 阶段 D 单测：JniBridgeTest 5/5 全绿（open/semanticTokens/hover 真实签名/symbols/panic 安全）
+- [ ] 阶段 D 上机：构建插件 zip 装 IDEA 2026.2，确认无 gxserver 进程、hover/跳转/高亮正常（待办）
