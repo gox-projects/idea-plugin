@@ -66,8 +66,15 @@ gox-core 语义层编成 `.so`，通过 JNI 在 IDEA 进程内调用。Snapshot 
 
 ## 阶段
 - [x] idea-plugin 接入 git，切 `feat/jni-inprocess` 分支并推送
-- [ ] 阶段 A：内嵌 Go 模块 + cgo 导出层，编译 `libgoxnative.so`，验证符号
-- [x] 阶段 B：移植 19 类 + SnapshotReader.fromBytes + JniSemanticRpcClient + GxNativeBridge（118 源 kotlinc 编译通过）
+- [x] 阶段 A：内嵌 Go 模块 + cgo 导出层，编译 `libgoxnative.so`，验证符号（commit 0b8fb1a）
+- [x] 阶段 B：移植 19 类 + SnapshotReader.fromBytes + JniSemanticRpcClient + GxNativeBridge（全量 55 Kotlin 源编译通过）
 - [x] 阶段 C：build.gradle 打包 .so（processResources 产出 native/<os>-<arch>/）、去 framework jar
 - [x] 阶段 D 单测：JniBridgeTest 5/5 全绿（open/semanticTokens/hover 真实签名/symbols/panic 安全）
-- [ ] 阶段 D 上机：构建插件 zip 装 IDEA 2026.2，确认无 gxserver 进程、hover/跳转/高亮正常（待办）
+- [x] 阶段 D 上机：IDEA 2026.2 实测——Ctrl+B 跨 std 跳转 `fmt.Sprintf` → `/usr/local/go/src/fmt/print.go` 成功；语法高亮正常；`.so` 进程内加载无错误；无 gxserver 进程、无 framework jar
+- [ ] 遗留 · hover tooltip：本沙箱 IDEA 2026.2 上 hover/Quick Documentation 浮层未显示。已排除后端（JniBridgeTest hover 返回真实签名）与坐标/PSI 树（Ctrl+B 用同一上下文成功）。反编译平台源码后修复了文档 EP 接线（commit 80c1122：完整限定名注册 + documentationTargets 复数方法 + 新增通用 targetProvider），但文档 EP 仍未被本环境平台触发。判定为 IDEA 文档框架对本自定义 FileViewProvider 原生树的集成限制，需在真实用户机进一步验证。
+
+## JNI 上机验证证据
+
+- 截图：`/workspace/gx-ide-test/evidence/jni_idea_21_ctrlb.png`、`jni_idea_37_final_ctrlb.png`——标题栏 `doc-6101.gx — /usr/local/go/src/fmt/print.go`，面包屑 `usr > local > go > src > fmt > print.go`
+- 插件 jar：`native/linux-x86_64/libgoxnative.so` + JNI 桥 class 打包正确，IDEA 日志无 `UnsatisfiedLinkError`
+- 语义链路：`JniSemanticRpcClient.hover/definitionCrossFile` → `GxNativeBridge.query` → `.so` → gox-core，Ctrl+B 验证走通
