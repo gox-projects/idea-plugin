@@ -82,6 +82,19 @@ func Java_io_gox_idea_nativebridge_GxNativeBridge_open(env *C.JNIEnv, cls C.jcla
 	return C.gx_bytes_jarray(env, unsafe.Pointer(&data[0]), C.int(len(data)))
 }
 
+// parseFlatJNI 是原生 PSI PoC 的入口：直接把源码解析成扁平 NodeRecord 数组 JSON，
+// 不经 Snapshot 文件格式/mmap。Kotlin 侧用 PsiBuilder 消费它构建 GoX 原生 PSI。
+//
+//export Java_io_gox_idea_nativepsi_GxFlatNative_parseFlatJni
+func Java_io_gox_idea_nativepsi_GxFlatNative_parseFlatJni(env *C.JNIEnv, cls C.jclass, src C.jstring) C.jstring {
+	defer func() { _ = recover() }()
+	res, err := gx.FlatParse(jstrGo(env, src))
+	if err != nil {
+		return C.gx_null_jstr()
+	}
+	return jsonOrNilJNI(env, res)
+}
+
 //export Java_io_gox_idea_nativebridge_GxNativeBridge_query
 func Java_io_gox_idea_nativebridge_GxNativeBridge_query(env *C.JNIEnv, cls C.jclass,
 	op C.jstring, uri C.jstring, line C.jint, byteCol C.jint, nodeID C.jlong, extra C.jstring) C.jstring {
