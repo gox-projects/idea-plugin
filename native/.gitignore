@@ -1,0 +1,9 @@
+# c-shared 构建产物：跨平台、体积大，构建时生成，不进 git。
+libgoxnative.so
+libgoxnative.h
+*.dll
+*.dylib
+# C 验证宿主（本地回归用）
+c_host
+# Go 构建缓存
+go/.cache/
