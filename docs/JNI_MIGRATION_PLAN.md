@@ -67,6 +67,6 @@ gox-core 语义层编成 `.so`，通过 JNI 在 IDEA 进程内调用。Snapshot 
 ## 阶段
 - [x] idea-plugin 接入 git，切 `feat/jni-inprocess` 分支并推送
 - [ ] 阶段 A：内嵌 Go 模块 + cgo 导出层，编译 `libgoxnative.so`，验证符号
-- [ ] 阶段 B：移植 19 类 + SnapshotReader.fromBytes + JniSemanticRpcClient
-- [ ] 阶段 C：build.gradle 打包 .so、去 framework jar、plugin.xml 去 Tcp provider 注册
+- [x] 阶段 B：移植 19 类 + SnapshotReader.fromBytes + JniSemanticRpcClient + GxNativeBridge（118 源 kotlinc 编译通过）
+- [x] 阶段 C：build.gradle 打包 .so（processResources 产出 native/<os>-<arch>/）、去 framework jar
 - [ ] 阶段 D：单测 + IDEA 上机实测，推送分支

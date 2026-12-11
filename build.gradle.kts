@@ -62,14 +62,42 @@ dependencies {
             testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
         }
     }
-    // framework 桥梁产物（dev.remotepsi.*）：byId PSI 管线 + TcpSemanticRpcClient。
-    // 由 remote-psi-framework 仓编译打包；.gx 语言语义全在 gox-core/gxserver，
-    // 本插件只通过这个 jar 消费 framework 的 byId/RPC 能力（docs/24 §2.2）。
-    implementation(files("lib/remote-psi-runtime.jar"))
+    // JNI 进程内集成：framework 的 dev.remotepsi.* 源码已移植进本仓（src/main），
+    // 语义由 native/libgoxnative.so 提供。不再依赖 remote-psi-runtime.jar / gxserver 跨进程。
+    // Gson 由 IDEA 平台提供（com.google.gson），无需显式依赖。
 
     // kotlin.test 断言（assertEquals/assertNull 等）
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
+}
+
+// 构建 .so：gox-core 语义层编成 c-shared，打包进插件资源 /native/<os>-<arch>/。
+// 跨平台时在目标机跑 native/build.sh 产出对应平台 .so。
+fun nativeOs() = System.getProperty("os.name").lowercase().let {
+    when { it.contains("win") -> "win"; it.contains("mac") || it.contains("darwin") -> "mac"; else -> "linux" }
+}
+fun nativeArch() = when (System.getProperty("os.arch").lowercase()) {
+    "aarch64", "arm64" -> "arm64"; else -> "x86_64"
+}
+fun nativeExt() = when (nativeOs()) { "win" -> "dll"; "mac" -> "dylib"; else -> "so" }
+
+val generatedNative = layout.buildDirectory.dir("generated/native-resources")
+val nativeRel = "native/${nativeOs()}-${nativeArch()}/libgoxnative.${nativeExt()}"
+
+val buildNative by tasks.registering(Exec::class) {
+    workingDir = layout.projectDirectory.dir("native").asFile
+    commandLine("bash", "build.sh", generatedNative.get().asFile.path + "/$nativeRel")
+    doFirst { generatedNative.get().asFile.resolve("native/${nativeOs()}-${nativeArch()}").mkdirs() }
+    inputs.dir(layout.projectDirectory.dir("native/go"))
+    outputs.dir(generatedNative)
+}
+
+sourceSets.main {
+    resources.srcDir(generatedNative)
+}
+
+tasks.named("processResources") {
+    dependsOn(buildNative)
 }
 
 tasks.test {

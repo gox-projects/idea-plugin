@@ -7,3 +7,4 @@ libgoxnative.h
 c_host
 # Go 构建缓存
 go/.cache/
+go/.jni/
