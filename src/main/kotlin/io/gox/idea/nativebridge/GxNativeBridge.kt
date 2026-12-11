@@ -63,8 +63,11 @@ object GxNativeBridge {
     fun definitionCrossFile(uri: String, line: Int, byteCol: Int): FileDef? = parse(query("definitionCrossFile", uri, line, byteCol, 0, ""))
     /** 实时诊断：走 gxcore 门面（与 VSCode LSP 同源），返回行/UTF-16 列区间供 annotator 报红。 */
     fun diagnostics(uri: String): List<Diagnostic>? = parseList(query("diagnostics", uri, 0, 0, 0, ""))
-    /** 格式化全文：src 为编辑器当前文档源码，走 gxcore.Format（与 VSCode LSP / gox fmt CLI 同源）。 */
+    /** 格式化 .gx 全文：JSX 重排 + Go 片段缩进/空白规范化（与 VSCode LSP / gox fmt CLI 同源）。 */
     fun format(src: String): FormatResult? = parse(query("format", "", 0, 0, 0, src))
+
+    /** 格式化纯 .go 全文：走 gxcore.FormatGo（标准 gofmt 语义）。 */
+    fun formatGo(src: String): FormatResult? = parse(query("formatGo", "", 0, 0, 0, src))
 
     private inline fun <reified T> parse(json: String?): T? {
         if (json == null || json == "null") return null

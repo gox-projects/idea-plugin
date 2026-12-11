@@ -85,23 +85,36 @@ func main() {
     }
 
     @Test
-    fun `format reformats jsx and keeps go unchanged`() {
+    fun `format reformats jsx and go fragments`() {
         assertTrue("native available", GxNativeBridge.available)
-        // 含 JSX 的乱格式源码：子元素应与 return 同层逐行缩进
-        val jsx = "package ui\nfunc view() any {\nreturn <div><span>hi</span></div>\n}\n"
+        // 含 JSX 的乱格式源码：JSX 子元素逐行缩进，Go 片段也按花括号层级缩进
+        val jsx = "package ui\nfunc view() any {\nreturn <div><span>hi</span></div>\nif true {\nx:=1\n}\n}\n"
         val r = GxNativeBridge.format(jsx)
         assertNotNull("format result non-null", r)
         assertTrue("jsx changed", r!!.changed)
         assertTrue("children indented", r.text.contains("    <span>hi</span>"))
+        // Go 片段也被格式化：return/if 一级 4 空格，x:=1 二级 8 空格
+        assertTrue("go return indented", r.text.contains("    return "))
+        assertTrue("go if indented", r.text.contains("    if true {"))
+        assertTrue("go body indented", r.text.contains("        x:=1"))
         // 幂等：二次格式化不再变化
         val r2 = GxNativeBridge.format(r.text)
         assertNotNull(r2)
         assertTrue("format idempotent", !r2!!.changed)
-        // 纯 Go 源码原样保留（gox-core 设计：Go 片段交开发者书写）
-        val go = "package main\nfunc main() {}\n"
-        val rg = GxNativeBridge.format(go)
-        assertNotNull(rg)
-        assertTrue("go unchanged", !rg!!.changed && rg.text == go)
+    }
+
+    @Test
+    fun `formatGo applies standard gofmt to plain go source`() {
+        assertTrue("native available", GxNativeBridge.available)
+        val go = "package main\nfunc main(){\nx:=1\nif x>0{\nx++\n}\n}\n"
+        val r = GxNativeBridge.formatGo(go)
+        assertNotNull("formatGo result non-null", r)
+        assertTrue("formatGo changed", r!!.changed)
+        assertTrue("gofmt tab indent", r.text.contains("\tx := 1"))
+        assertTrue("gofmt spacing", r.text.contains("if x > 0 {"))
+        val r2 = GxNativeBridge.formatGo(r.text)
+        assertNotNull(r2)
+        assertTrue("formatGo idempotent", !r2!!.changed)
     }
 
     @Test

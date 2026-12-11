@@ -400,6 +400,14 @@ func (s *Service) Format(src string) (*FormatOut, error) {
 	return &FormatOut{Text: out, Changed: out != src}, nil
 }
 
+// FormatGo 格式化纯 Go 源码全文（标准库 gofmt 语义，经 gxcore.FormatGo）。
+// 与 Format 的区别：Format 面向 .gx（JSX 重排 + Go 片段空白规范化），
+// FormatGo 面向 .go（完整 gofmt）。非法 Go 会由 gxcore.FormatGo 回退到保序规范化。
+func (s *Service) FormatGo(src string) (*FormatOut, error) {
+	out := gxcore.FormatGo(src)
+	return &FormatOut{Text: out, Changed: out != src}, nil
+}
+
 // SemanticTokens 返回全部符号的语义高亮区间。
 func (s *Service) SemanticTokens(uri string) ([]semantic.SemanticToken, error) {
 	d, err := s.getDoc(uri)
