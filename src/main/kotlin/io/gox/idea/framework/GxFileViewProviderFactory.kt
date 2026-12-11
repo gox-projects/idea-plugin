@@ -1,6 +1,7 @@
 package io.gox.idea.framework
 
 import com.intellij.lang.Language
+import com.intellij.openapi.diagnostic.ControlFlowException
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
@@ -71,6 +72,10 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
             RemotePsiBridge.get(manager.project).bind(file, reader, rpc)
             built.provider ?: decline(manager, file, eventSystemEnabled)
         } catch (t: Throwable) {
+            // IDEA 契约：控制流异常（CannotReadException / ProcessCanceledException 等）
+            // 绝不能 catch 后记日志，必须原样抛回平台，由其调度到正确锁上下文重试。
+            // 否则会降级为 lexer-only 树，JNI 原生语义树永远建不起来（见报告 §12）。
+            if (t is ControlFlowException) throw t
             LOG.warn("build native GX PSI (JNI) failed: ${file.path}", t)
             decline(manager, file, eventSystemEnabled)
         }

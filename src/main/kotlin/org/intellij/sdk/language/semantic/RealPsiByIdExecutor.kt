@@ -49,9 +49,15 @@ class RealPsiByIdExecutor @JvmOverloads constructor(
 
     init {
         // id 绑定：建树后对真实 PSI 树做 AST 前序遍历，前序序号即内部紧凑 id。
-        ApplicationManager.getApplication().runReadAction(
-            ThrowableComputable<Unit, RuntimeException> { reg.indexTree(file); Unit }
-        )
+        // 调用方（FileViewProvider 工厂）已在读锁内时直接遍历：IDEA 2026.2 新锁模型下，
+        // 嵌套 runReadAction 访问「正在构建中」的 PSI 会抛 CannotReadException（控制流异常）。
+        if (ApplicationManager.getApplication().isReadAccessAllowed) {
+            reg.indexTree(file)
+        } else {
+            ApplicationManager.getApplication().runReadAction(
+                ThrowableComputable<Unit, RuntimeException> { reg.indexTree(file); Unit }
+            )
+        }
         val n = reg.size()
         // 前序同构前提：Snapshot 节点表前序 index i 与 PSI AST 前序 i 一一对应。
         // 生产路径（reader != null）节点数不符 = 跨语言 ABI 契约被破坏：Go 发稳定

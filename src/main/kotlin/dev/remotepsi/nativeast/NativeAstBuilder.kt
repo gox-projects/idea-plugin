@@ -303,11 +303,18 @@ class NativeAstBuilder {
         return NativeBuildResult(documentId, rootId, nodeCount, ctx.parser?.mismatchCount ?: -1, psiFile, provider)
     }
 
-    /** 读锁内对真实树做前序索引计数。 */
-    private fun countNodes(psiFile: PsiFile): Int =
-        ApplicationManager.getApplication().runReadAction<Int> {
+    /**
+     * 读锁内对真实树做前序索引计数。
+     * 调用方（FileViewProvider 工厂）已在读锁内时直接执行：IDEA 2026.2 新锁模型下，
+     * 嵌套 runReadAction 访问「正在构建中」的 PSI 会抛 CannotReadException（控制流异常）。
+     */
+    private fun countNodes(psiFile: PsiFile): Int {
+        val index = {
             val reg = org.intellij.sdk.language.semantic.PsiHandleRegistry()
             reg.indexTree(psiFile)
             reg.size()
         }
+        return if (ApplicationManager.getApplication().isReadAccessAllowed) index()
+        else ApplicationManager.getApplication().runReadAction<Int> { index() }
+    }
 }
