@@ -21,7 +21,9 @@ GoX（`.gx`）语言的 IntelliJ 插件。基于 **IntelliJ 平台内置 LSP API
 
 ## 兼容性
 
-- **IntelliJ IDEA Ultimate 2025.2.1 及以上**（build 252.25557+）。
+- **IntelliJ IDEA Ultimate 2026.2 及以上**（build 262.8665+）。
+  - 插件由 JDK 25 编译（class 文件版本 69），需 IDE 自带 JBR 25 运行时；2026.1+ 起自带 JBR 25，**2025.x（JBR 21）无法加载**。
+  - 升级 IDE 无需改动测试框架写法：`testFramework(TestFrameworkType.Platform)` 在 2026.2 / 2026.3 一致适用。
 - 使用平台内置的 `com.intellij.modules.lsp`，**无需安装 LSP4IJ 等任何第三方插件**。
 - 不使用 Community 版：官方 LSP 模块仅随商业 IDE 提供。
 

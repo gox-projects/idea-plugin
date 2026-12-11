@@ -14,7 +14,8 @@
         </ul>
         <p><b>Requirements:</b></p>
         <ul>
-          <li><b>IntelliJ IDEA Ultimate 2025.2.1+</b> (build 252.25557+) — the plugin uses the
+          <li><b>IntelliJ IDEA Ultimate 2026.2+</b> (build 262.8665+) — compiled with JDK 25 and
+          requires the IDE's bundled JBR 25 (2025.x on JBR 21 cannot load it). The plugin uses the
           IntelliJ Platform's built-in <code>com.intellij.modules.lsp</code> API. No third-party
           LSP plugin is needed.</li>
           <li>A <code>gox-lsp</code> executable — configure its path in

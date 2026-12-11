@@ -1,7 +1,8 @@
 plugins {
     id("java")
     id("org.jetbrains.kotlin.jvm") version "2.3.0"
-    id("org.jetbrains.intellij.platform") version "2.10.5"
+    // 2026.2 平台的模块描述需要插件 >=2.18；2.18.1 起 testFramework 写法无需迁移。
+    id("org.jetbrains.intellij.platform") version "2.18.1"
 }
 
 group = "io.gox"
@@ -13,7 +14,8 @@ version = (findProperty("releaseVersion") as String?) ?: defaultVersion
 
 // 本地构建开关：-PlocalPlatform=<IDE 安装目录> 直接用本机已装 IDE 当平台，
 // 跳过从 JetBrains 仓库下载 ~1GB 的 Ultimate 发行版。CI 不传该属性，走在线下载。
-// 注意：平台 2026.x 的 jar 由 Kotlin 2.4 元数据编译，Kotlin 编译器须 ≥2.3（见 plugins 块）。
+// 注意：平台 2026.x 的 jar 由 Java 25（class 69）/ Kotlin 2.4 元数据编译，
+// 因此 toolchain 必须是 JDK 25、Kotlin 编译器 ≥2.3（见 plugins 块），否则 javac 读不了平台类。
 val localPlatform = providers.gradleProperty("localPlatform").orNull
 
 repositories {
@@ -26,7 +28,7 @@ repositories {
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
 }
 
 // 本地用 WebStorm 运行时当平台时没有 testFramework 依赖，平台级测试
@@ -43,8 +45,8 @@ sourceSets {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
 
 dependencies {
@@ -54,7 +56,8 @@ dependencies {
         } else {
             // 官方内置 LSP API（com.intellij.modules.lsp）仅随商业 IDE 提供。
             // 用它替代 LSP4IJ，彻底去掉第三方插件依赖；最低 2025.2.1 才带该模块。
-            intellijIdeaUltimate("2025.2.1")
+            // 对齐 2026.2（build 262+）；TestFrameworkType.Platform 写法跨 2026.2/2026.3 不变。
+            intellijIdeaUltimate("2026.2")
         }
         if (localPlatform == null) {
             // CI 完整平台带测试框架；本地 WebStorm 只有运行时，解析 testFramework
@@ -84,7 +87,7 @@ fun nativeExt() = when (nativeOs()) { "win" -> "dll"; "mac" -> "dylib"; else -> 
 val generatedNative = layout.buildDirectory.dir("generated/native-resources")
 val nativeRel = "native/${nativeOs()}-${nativeArch()}/libgoxnative.${nativeExt()}"
 
-val buildNative by tasks.registering(Exec::class) {
+val buildNative = tasks.register<Exec>("buildNative") {
     workingDir = layout.projectDirectory.dir("native").asFile
     commandLine("bash", "build.sh", generatedNative.get().asFile.path + "/$nativeRel")
     doFirst { generatedNative.get().asFile.resolve("native/${nativeOs()}-${nativeArch()}").mkdirs() }
@@ -124,8 +127,10 @@ intellijPlatform {
             </ul>
         """.trimIndent()
         ideaVersion {
-            // 官方 LSP 模块（com.intellij.modules.lsp）要求 2025.2.1+（build 252.25557）
-            sinceBuild = "252.25557"
+            // 构建平台对齐 2026.2（build 262.8665+）。产物由 JDK 25 编译（class 69），
+            // 需 JBR 25 运行时（2026.1+ 自带）；2025.x 是 JBR 21，加载会抛
+            // UnsupportedClassVersionError。故最低版本从 252.25557 提升到 262.8665。
+            sinceBuild = "262.8665"
             untilBuild = provider { null }
         }
     }
