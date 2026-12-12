@@ -50,8 +50,19 @@ class NativeFileViewProvider @JvmOverloads constructor(
         return d ?: super.getDocument()
     }
 
-    override fun getContents(): @NotNull CharSequence = snapshot.sourceText()
-    override fun getModificationStamp(): Long = snapshot.documentVersion
+    // 【文本所有权回归 Document】IDEA 平台铁律（BlockSupportImpl.makeFullParse:292）：
+    //   commit 时强制 lastCommittedText.length() == oldFileNode.getTextLength()。
+    //   旧实现把 getContents 固定成静态 snapshot.sourceText()，键盘编辑后 Document 变了、
+    //   快照没变 → oldFileNode 长度停在旧值 → IncorrectOperationException →
+    //   "PSI is broken beyond repair" / "file text mismatch" SEVERE（手动编辑必崩）。
+    //   平台默认 AbstractFileViewProvider.getContents() 返回 getContent().getText()，
+    //   对物理 provider 即 Document 文本。这里显式委托 Document，恢复契约：
+    //   AST 文本恒等于 Document → 长度校验永真 → SEVERE 根除。
+    //   语义查询（跳转/hover/诊断）仍走 JNI/Snapshot，与 PSI 文本源解耦，不受影响。
+    override fun getContents(): @NotNull CharSequence =
+        getDocument()?.charsSequence ?: snapshot.sourceText()
+    override fun getModificationStamp(): Long =
+        getDocument()?.modificationStamp ?: snapshot.documentVersion
     override fun supportsIncrementalReparse(@NotNull lang: Language): Boolean = false
     override fun rootChanged(@NotNull psiFile: PsiFile) { /* 原生树换代走 Snapshot 切换，非增量 */ }
 
