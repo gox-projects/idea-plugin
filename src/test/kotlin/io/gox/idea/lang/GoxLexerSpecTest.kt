@@ -262,8 +262,8 @@ func f() {
             toks.first { it.first == "onPick" }.second)
         assertEquals("pub 函数字段 FUNCTION_DECL", GoxSyntaxHighlighter.FUNCTION_DECL,
             toks.first { it.first == "onCancel" }.second)
-        // 局部函数变量 cb 不在 struct 体内，不能误伤成函数声明色。
-        assertEquals("局部函数变量仍为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER,
+        // 局部函数变量 cb 赋值为 func 字面量，语义上是函数，按函数声明色。
+        assertEquals("局部函数变量应为 FUNCTION_DECL", GoxSyntaxHighlighter.FUNCTION_DECL,
             toks.first { it.first == "cb" }.second)
     }
 
@@ -299,5 +299,37 @@ pub type R struct { onOut func(string) }
         assertEquals("Runner 出现两次（声明+引用）", 2, runners.size)
         assertTrue("类型名声明与引用应同为 TYPE_NAME: $runners",
             runners.all { it.second == GoxSyntaxHighlighter.TYPE_NAME })
+    }
+
+    // ---- 函数变量：赋值号右侧是 func 字面量的变量按函数声明色（用户实测反馈）----
+
+    @Test
+    fun `variable assigned a func literal is function decl color`() {
+        val src = """func demo() {
+	cb := func() {}
+	handler = func(int) string { return "" }
+}
+""".trimIndent()
+        val toks = lex(src)
+        assertEquals("cb := func 的 cb 应为 FUNCTION_DECL", GoxSyntaxHighlighter.FUNCTION_DECL,
+            toks.first { it.first == "cb" }.second)
+        assertEquals("handler = func 的 handler 应为 FUNCTION_DECL", GoxSyntaxHighlighter.FUNCTION_DECL,
+            toks.first { it.first == "handler" }.second)
+    }
+
+    @Test
+    fun `non func assignments are not mistaken for function vars`() {
+        val src = """func demo() {
+	x := 42
+	y := someFunc()
+	sig w = 5
+	z := "text"
+}
+""".trimIndent()
+        val toks = lex(src)
+        for (name in listOf("x", "y", "w", "z")) {
+            assertEquals("$name 非 func 赋值，应为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER,
+                toks.first { it.first == name }.second)
+        }
     }
 }

@@ -39,6 +39,10 @@ class GoxLexer : LexerBase() {
     // 词法扫描到该名字时按 FUNCTION_DECL(蓝) 着色，而不是普通 IDENTIFIER——否则函数字段看起来
     // 像普通变量，与方法/函数声明不同色（用户实测反馈）。start() 时预扫描一次，O(字段数) 查询。
     private var funcFieldStarts: Set<Int> = emptySet()
+    // 局部函数变量：赋值号右侧是 func 字面量的变量名（如 `cb := func(){}` 的 cb）起点集合。
+    // 与 struct 函数字段同理，这类变量语义上是函数，按 FUNCTION_DECL(蓝) 着色。
+    // start() 时预扫描一次，只匹配 `X := func` / `X = func`，不误伤 `x := someFunc()` / `x := 42`。
+    private var funcVarStarts: Set<Int> = emptySet()
 
     override fun start(buffer: CharSequence, startOffset: Int, endOffset: Int, initialState: Int) {
         this.buffer = buffer
@@ -49,6 +53,7 @@ class GoxLexer : LexerBase() {
         this.tokenType = null
         this.enumBodies = computeEnumBodies(buffer, endOffset)
         this.funcFieldStarts = computeFuncFieldStarts(buffer, endOffset)
+        this.funcVarStarts = computeFuncVarStarts(buffer, endOffset)
         // undo 自愈：用户输入未闭合模板（`abc${）时 lexState 会停留在 TEMPLATE/INTERP，
         // IntelliJ 把这个 state 缓存起来；用户 undo 后文档已恢复干净，但增量重词法
         // 仍从编辑点用旧 state 重扫，导致后续整段代码被吞成一个 STRING token（高亮错乱）。
@@ -184,9 +189,11 @@ class GoxLexer : LexerBase() {
             word in GoxSyntaxHighlighter.CONSTANTS -> GoxSyntaxHighlighter.CONSTANT
             prev == "func" -> GoxSyntaxHighlighter.FUNCTION_DECL
             // 结构体函数类型字段：`onOutput func(string)` 的 onOutput 按函数声明色（蓝）。
-            // 预扫描保证只在 struct 体内、且名字后紧跟 func 关键字的名字才命中，
-            // 不会误伤局部函数变量 `cb := func(){}`（不在 struct 体内 / 前面是 :=）。
+            // 预扫描保证只在 struct 体内、且名字后紧跟 func 关键字的名字才命中。
             tokenStart in funcFieldStarts -> GoxSyntaxHighlighter.FUNCTION_DECL
+            // 局部函数变量：`cb := func(){}` / `cb = func(){}` 的 cb 按函数声明色（蓝）。
+            // 语义上 cb 持有函数，与函数字段同类；只匹配赋值号右侧是 func 字面量的名字。
+            tokenStart in funcVarStarts -> GoxSyntaxHighlighter.FUNCTION_DECL
             // type X ... -> 类型名（声明处）；与引用处统一为同一 token / 同一颜色。
             prev == "type" -> GoxSyntaxHighlighter.TYPE_NAME
             prev == "enum" -> GoxSyntaxHighlighter.ENUM_NAME
@@ -304,6 +311,42 @@ class GoxLexer : LexerBase() {
                 }
             }
             i++
+        }
+        return out
+    }
+
+    /**
+     * 一次性预扫描，收集所有「标识符 + 赋值号 + func 字面量」中标识符的起点：
+     *   `cb := func(){}` / `cb = func(int) string {...}`
+     * 即赋值号(:= 或 =)右侧紧跟 func 关键字的变量名。语义上该变量持有函数，
+     * 按 FUNCTION_DECL(蓝) 着色，与结构体函数字段同类。
+     * 只匹配右侧紧跟 func 的模式，不误伤 `x := someFunc()` / `x := 42` / `sig w = 5`。
+     */
+    private fun computeFuncVarStarts(buf: CharSequence, end: Int): Set<Int> {
+        val out = HashSet<Int>()
+        var k = 0
+        while (k < end) {
+            // 标识符起点：前一字符不是标识符字符。
+            if (isIdentStartChar(buf[k]) && (k == 0 || !isIdentPartChar(buf[k - 1]))) {
+                var e = k + 1
+                while (e < end && isIdentPartChar(buf[e])) e++
+                // 标识符后跳空白，找赋值号 := 或 =。
+                var a = e
+                while (a < end && buf[a] == ' ') a++
+                val assignEnd: Int = when {
+                    a + 1 < end && buf[a] == ':' && buf[a + 1] == '=' -> a + 2
+                    a < end && buf[a] == '=' && (a + 1 >= end || buf[a + 1] != '=') -> a + 1
+                    else -> -1
+                }
+                if (assignEnd >= 0) {
+                    // 赋值号后跳空白，若紧跟 func 关键字 → 该标识符是函数变量。
+                    var b = assignEnd
+                    while (b < end && buf[b] == ' ') b++
+                    if (isWordAt(buf, b, end, "func")) out.add(k)
+                }
+                k = e - 1
+            }
+            k++
         }
         return out
     }
