@@ -31,6 +31,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiManager
+import com.intellij.psi.tree.IElementType
 import com.intellij.psi.tree.IFileElementType
 import com.intellij.psi.tree.TokenSet
 import com.intellij.testFramework.LightVirtualFile
@@ -75,14 +76,38 @@ object BuildContextHolder {
 
 /** 通用 ParserDefinition：lexer/parser 从 ThreadLocal 的数据源取，零语言语义。 */
 private class RemoteAstParserDefinition : ParserDefinition {
-    private fun ctx(): BuildContext = BuildContextHolder.CURRENT.get() ?: error("no build protocol in context")
+    private fun ctx(): BuildContext? = BuildContextHolder.CURRENT.get()
 
-    override fun createLexer(project: Project): Lexer = ProtocolTokenLexer(ctx().tokens)
+    /**
+     * 首次生产建树：ctx 由 Factory 注入且文本一致，走预生成 Snapshot 协议（零开销）。
+     * reparse（格式化/用户编辑/commit self-heal）：ctx 虽残留但内容基于【旧文本】，
+     * [AdaptingLexer]/[AdaptingParser] 比对实际文本，不一致则现场 JNI open 按新文本
+     * 建同源树，令 AST 长度恒等于 document，消除
+     * "doc.text!=file.text" / "PSI is broken beyond repair" SEVERE。
+     */
+    override fun createLexer(project: Project): Lexer {
+        val c = ctx()
+        return if (c == null) AdaptingLexer(null, EMPTY_TOKENS)
+               else AdaptingLexer(c.src, c.tokens)
+    }
 
     override fun createParser(project: Project): PsiParser {
-        val p = EventDrivenPsiParser(ctx().events)
-        ctx().parser = p
-        return p
+        val c = ctx()
+        return if (c == null) AdaptingParser(null, EMPTY_EVENTS)
+               else AdaptingParser(c.src, c.events) { c.parser = it }
+    }
+
+    private object EMPTY_TOKENS : TokenSource {
+        override val size: Int get() = 0
+        override fun typeAt(i: Int): IElementType = throw IndexOutOfBoundsException()
+        override fun startAt(i: Int): Int = throw IndexOutOfBoundsException()
+        override fun endAt(i: Int): Int = throw IndexOutOfBoundsException()
+    }
+    private object EMPTY_EVENTS : EventSource {
+        override val size: Int get() = 0
+        override fun kindAt(i: Int): EventKind = throw IndexOutOfBoundsException()
+        override fun typeNameAt(i: Int): String = throw IndexOutOfBoundsException()
+        override fun elementTypeAt(i: Int): IElementType = throw IndexOutOfBoundsException()
     }
 
     override fun getFileNodeType(): IFileElementType = RemoteElementTypes.FILE

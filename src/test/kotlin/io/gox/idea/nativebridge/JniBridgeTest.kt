@@ -1,5 +1,6 @@
 package io.gox.idea.nativebridge
 
+import dev.remotepsi.nativeast.compactForText
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -115,6 +116,18 @@ func main() {
         val r2 = GxNativeBridge.formatGo(r.text)
         assertNotNull(r2)
         assertTrue("formatGo idempotent", !r2!!.changed)
+    }
+
+    @Test
+    fun `self-heal protocol builds from formatted text`() {
+        assertTrue("native available", GxNativeBridge.available)
+        // 模拟 commit 自愈场景：以新文本（长度不同于首次 open）现场重建协议，须成功且非退化。
+        val messy = "package ui\nfunc view() any {\nreturn <div><span>hi</span></div>\n}\n"
+        val formatted = GxNativeBridge.format(messy)!!.text
+        val protocol = compactForText(formatted)
+        assertNotNull("self-heal protocol non-null", protocol)
+        assertTrue("has tokens", protocol!!.tokenCount > 0)
+        assertTrue("has events", protocol.eventCount > 0)
     }
 
     @Test

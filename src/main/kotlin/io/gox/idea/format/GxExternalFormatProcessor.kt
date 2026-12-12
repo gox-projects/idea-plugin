@@ -7,11 +7,13 @@
 //  3) gox-core 的 Format 是「全文格式化」（compiler.Format，与 VSCode LSP / gox fmt
 //     CLI 同源），本就适合整篇替换而非逐块 FormattingModel 编织。
 //
-// 为什么写 VFS + refresh 而非 document.setText()：
-//  自定义 NativeFileViewProvider 的 PSI/AST 来自不可变 Snapshot，不随 Document 增量变更。
-//  直接 setText 会让 Document(新文本) 与 PSI/AST(旧 Snapshot) 不一致，平台 commit 时报
-//  mismatch 并回滚，格式化视觉上失效（§16 真机实测）。写回 VirtualFile + refresh 让
-//  GxFileViewProviderFactory 用新磁盘文本 JNI open → 重建 Snapshot/PSI，显示正确。
+// 为什么同时写 Document 与 VFS：
+//  平台在 commit 阶段强制 AST 文本长度 == Document 文本长度（DocumentCommitThread.
+//  assertAfterCommit）。只写 VFS + refresh 会让 Document(reload 到新文本) 与停留在旧
+//  Snapshot 的 AST 不一致，报 "doc.text!=file.text" / "PSI is broken beyond repair"。
+//  改为 document.setText(新文本) 触发平台 reparse —— RemoteAstParserDefinition 的
+//  自适应 lexer/parser 检测文本变化后现场 JNI open 按新文本重建 AST；同时 saveText
+//  写回磁盘。Document / AST / VFS 三者一致，SEVERE 根除（见报告 §18）。
 package io.gox.idea.format
 
 import com.intellij.openapi.application.ApplicationManager
@@ -24,8 +26,8 @@ import com.intellij.psi.codeStyle.ExternalFormatProcessor
 import io.gox.idea.nativebridge.GxNativeBridge
 
 /**
- * GX 格式化器：把编辑器当前文档全文交给 gox-core（经 JNI），写回磁盘并刷新，
- * 让原生 PSI 树用新文本完整重建。
+ * GX 格式化器：把编辑器当前文档全文交给 gox-core（经 JNI），写回 Document 与磁盘，
+ * 触发原生 PSI 树用新文本完整重建（自适应 lexer/parser 现场 JNI open，保持文本一致）。
  *
  * 按文件扩展名分流格式化语义：
  *  - .gx：gxcore.Format —— JSX 区域重排 + Go 片段缩进/空白规范化；
@@ -60,17 +62,19 @@ class GxExternalFormatProcessor : ExternalFormatProcessor {
         }
         if (!result.changed || result.text == src) return range
 
-        // EDT + WriteAction：写回磁盘 + refresh，触发 GxFileViewProviderFactory 用新文本
-        // JNI open → 重建原生 PSI Snapshot，编辑器随之显示格式化结果（§16 已真机验证）。
-        //
-        // 边界：原生 PSI 来自不可变 Snapshot 且 supportsIncrementalReparse=false，
-        // commit 阶段可能日志报 "doc.text!=file.text"（PSI 仍持旧 Snapshot）——这是所有
-        // document 变更共有的既有架构边界（手动编辑同样触发，需独立 edit hook 重建 Snapshot），
-        // 非格式化引入；格式化结果（磁盘 + 编辑器显示）正确，不影响用户可见功能。
+        // EDT + WriteAction：同时更新 Document 与 VFS（真机验证的唯一一致组合，见报告 §18）。
+        //  - document.setText：触发平台 reparse，自适应 lexer/parser 检测文本变化后现场
+        //    JNI open 按新文本重建 AST，令 AST 长度恒等于 Document；
+        //  - VfsUtil.saveText：落盘（单独 setText 会被平台回滚，§16.2）。
+        // 二者配套消除 "doc.text!=file.text" / "PSI is broken beyond repair" SEVERE。
+        // 不要再对 Document 做 saveDocument/saveDocumentAsIs 等额外写操作——真机会重新
+        // 触发 commit 不一致；代价是平台偶发 "changes in memory and on disk" 提示
+        //（选 Keep Memory Changes 即可，无功能影响）。
+        val document = file.viewProvider.document ?: return range
         ApplicationManager.getApplication().invokeAndWait {
             WriteAction.run<RuntimeException> {
+                document.setText(result.text)
                 VfsUtil.saveText(vf, result.text)
-                vf.refresh(false, false)
             }
         }
         return TextRange(0, result.text.length)
