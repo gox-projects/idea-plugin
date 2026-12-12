@@ -4,6 +4,7 @@ import com.intellij.psi.TokenType
 import com.intellij.psi.tree.IElementType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -220,5 +221,42 @@ class GoxLexerSpecTest {
             "result := fetch(url)?",
         )
         snippets.forEachIndexed { i, src -> assertNoBadCharacters(src, "规范片段#$i") }
+    }
+
+    // ---- 结构体函数类型字段：名字应按函数声明色（用户实测反馈）----
+
+    @Test
+    fun `struct function field name is highlighted as function decl`() {
+        val src = "pub type Runner struct {\n\tonOutput func(string)\n\tname string\n}\n"
+        val toks = lex(src)
+        val onOutput = toks.firstOrNull { it.first == "onOutput" }
+        assertNotNull("onOutput token present", onOutput)
+        assertEquals("函数字段名应按 FUNCTION_DECL 着色", GoxSyntaxHighlighter.FUNCTION_DECL, onOutput!!.second)
+        // 普通字段仍是普通标识符色。
+        val name = toks.firstOrNull { it.first == "name" }
+        assertEquals("普通字段仍为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER, name!!.second)
+        // func 关键字本身仍是 KEYWORD。
+        val kw = toks.firstOrNull { it.first == "func" }
+        assertEquals("func 仍是 KEYWORD", GoxSyntaxHighlighter.KEYWORD, kw!!.second)
+    }
+
+    @Test
+    fun `sig and pub function fields highlighted but local func var not affected`() {
+        val src = """pub type P struct {
+	sig onPick func([]string)
+	pub onCancel func()
+}
+func f() {
+	cb := func() {}
+}
+""".trimIndent()
+        val toks = lex(src)
+        assertEquals("sig 函数字段 FUNCTION_DECL", GoxSyntaxHighlighter.FUNCTION_DECL,
+            toks.first { it.first == "onPick" }.second)
+        assertEquals("pub 函数字段 FUNCTION_DECL", GoxSyntaxHighlighter.FUNCTION_DECL,
+            toks.first { it.first == "onCancel" }.second)
+        // 局部函数变量 cb 不在 struct 体内，不能误伤成函数声明色。
+        assertEquals("局部函数变量仍为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER,
+            toks.first { it.first == "cb" }.second)
     }
 }

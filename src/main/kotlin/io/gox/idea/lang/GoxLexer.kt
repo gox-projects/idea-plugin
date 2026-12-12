@@ -35,6 +35,10 @@ class GoxLexer : LexerBase() {
     private var lexState = STATE_NORMAL
     // start() 时一次性预扫描得到的 enum 体区间；避免每个标识符都回溯到文件头（O(n²) 卡顿）。
     private var enumBodies: List<IntRange> = emptyList()
+    // struct 体内「函数类型字段」名字 token 的起始偏移集合（如 `onOutput func(string)` 的 onOutput）。
+    // 词法扫描到该名字时按 FUNCTION_DECL(蓝) 着色，而不是普通 IDENTIFIER——否则函数字段看起来
+    // 像普通变量，与方法/函数声明不同色（用户实测反馈）。start() 时预扫描一次，O(字段数) 查询。
+    private var funcFieldStarts: Set<Int> = emptySet()
 
     override fun start(buffer: CharSequence, startOffset: Int, endOffset: Int, initialState: Int) {
         this.buffer = buffer
@@ -44,6 +48,7 @@ class GoxLexer : LexerBase() {
         this.tokenEnd = startOffset
         this.tokenType = null
         this.enumBodies = computeEnumBodies(buffer, endOffset)
+        this.funcFieldStarts = computeFuncFieldStarts(buffer, endOffset)
         // undo 自愈：用户输入未闭合模板（`abc${）时 lexState 会停留在 TEMPLATE/INTERP，
         // IntelliJ 把这个 state 缓存起来；用户 undo 后文档已恢复干净，但增量重词法
         // 仍从编辑点用旧 state 重扫，导致后续整段代码被吞成一个 STRING token（高亮错乱）。
@@ -174,6 +179,10 @@ class GoxLexer : LexerBase() {
             word in GoxSyntaxHighlighter.KEYWORDS -> GoxSyntaxHighlighter.KEYWORD
             word in GoxSyntaxHighlighter.CONSTANTS -> GoxSyntaxHighlighter.CONSTANT
             prev == "func" -> GoxSyntaxHighlighter.FUNCTION_DECL
+            // 结构体函数类型字段：`onOutput func(string)` 的 onOutput 按函数声明色（蓝）。
+            // 预扫描保证只在 struct 体内、且名字后紧跟 func 关键字的名字才命中，
+            // 不会误伤局部函数变量 `cb := func(){}`（不在 struct 体内 / 前面是 :=）。
+            tokenStart in funcFieldStarts -> GoxSyntaxHighlighter.FUNCTION_DECL
             // type X struct{...} -> 结构体名；type X int / type X interface{} -> 类型声明名
             prev == "type" -> if (nextWord(pos) == "struct") GoxSyntaxHighlighter.STRUCT_NAME
                               else GoxSyntaxHighlighter.TYPE_DECL
@@ -249,6 +258,65 @@ class GoxLexer : LexerBase() {
         }
         return out
     }
+
+    /**
+     * 一次性预扫描，收集所有 struct 体内「函数类型字段」名字 token 的起始偏移：
+     *   `onOutput func(string)` / `sig onPick func([]string)` / `pub onX func(int)`
+     * 即 struct 体内「标识符 + 空白 + func 关键字」中标识符的起点。这些名字按函数声明色着色。
+     * 不做「标识符」严格词法切分，靠边界（前一字符非标识符字符、后跳空白恰好 func）足够精确：
+     * struct 体内不存在 `x := func(){}` 这类局部赋值，故不会误伤。
+     */
+    private fun computeFuncFieldStarts(buf: CharSequence, end: Int): Set<Int> {
+        val out = HashSet<Int>()
+        var i = 0
+        while (i < end) {
+            if (isWordAt(buf, i, end, "struct")) {
+                var j = i + 6
+                while (j < end && buf[j] != '{' && buf[j] != '\n') j++
+                if (j < end && buf[j] == '{') {
+                    var depth = 0
+                    var k = j
+                    while (k < end) {
+                        when (buf[k]) {
+                            '{' -> depth++
+                            '}' -> {
+                                depth--
+                                if (depth == 0) break
+                            }
+                        }
+                        // 标识符起点：前一字符不是标识符字符。
+                        if (isIdentStartChar(buf[k]) && (k == j + 1 || !isIdentPartChar(buf[k - 1]))) {
+                            var e = k + 1
+                            while (e < end && isIdentPartChar(buf[e])) e++
+                            // 后跳空白恰好是 func 关键字 → 函数类型字段名。
+                            var a = e
+                            while (a < end && buf[a] == ' ') a++
+                            if (isWordAt(buf, a, end, "func")) out.add(k)
+                            k = e - 1
+                        }
+                        k++
+                    }
+                    i = k
+                    continue
+                }
+            }
+            i++
+        }
+        return out
+    }
+
+    private fun isWordAt(buf: CharSequence, at: Int, end: Int, word: String): Boolean {
+        if (at < 0 || at + word.length > end) return false
+        if (buf.subSequence(at, at + word.length).toString() != word) return false
+        // 词边界：前/后都不是标识符字符。
+        if (at > 0 && isIdentPartChar(buf[at - 1])) return false
+        val after = at + word.length
+        if (after < end && isIdentPartChar(buf[after])) return false
+        return true
+    }
+
+    private fun isIdentStartChar(c: Char): Boolean = c.isLetter() || c == '_'
+    private fun isIdentPartChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
 
     /** 当前 token 是否落在任一 enum 体的花括号区间内。 */
     private fun isEnumMember(at: Int): Boolean = enumBodies.any { at in it }
