@@ -37,12 +37,12 @@ class GoxSpecHighlightingTest {
     private val cases = listOf(
         Case("§1 pub 函数", "pub func greet() {}", listOf(
             "pub" to GoxSyntaxHighlighter.KEYWORD,
-            "func" to GoxSyntaxHighlighter.KEYWORD,
+            "func" to GoxSyntaxHighlighter.FUNCTION_KEYWORD,
             "greet" to GoxSyntaxHighlighter.FUNCTION_DECL,
         )),
         Case("§1 interface pub 方法", "type reader interface { pub open() string; close() }", listOf(
-            "type" to GoxSyntaxHighlighter.KEYWORD,
-            "interface" to GoxSyntaxHighlighter.KEYWORD,
+            "type" to GoxSyntaxHighlighter.TYPE_KEYWORD,
+            "interface" to GoxSyntaxHighlighter.TYPE_KEYWORD,
             "pub" to GoxSyntaxHighlighter.KEYWORD,
             "open" to GoxSyntaxHighlighter.FUNCTION_CALL,
         )),
@@ -97,9 +97,9 @@ class GoxSpecHighlightingTest {
         )),
         Case("§5 集合链式 + Lambda", "nums.map(x => x + 1).filter(x => x > 0).join(\"-\")", listOf(
             "nums" to GoxSyntaxHighlighter.IDENTIFIER,
-            // map 是 Go 保留字（map[K]V），词法层统一按关键字着色；
+            // map 是类型语义关键字（map[K]V），归入 TYPE_KEYWORD；
             // 链式调用位置的 map 也走这个分类，属于可接受的词法行为。
-            "map" to GoxSyntaxHighlighter.KEYWORD,
+            "map" to GoxSyntaxHighlighter.TYPE_KEYWORD,
             "filter" to GoxSyntaxHighlighter.FUNCTION_CALL,
             "=>" to GoxSyntaxHighlighter.OPERATOR,
             "\"-\"" to GoxSyntaxHighlighter.STRING,
@@ -117,11 +117,11 @@ class GoxSpecHighlightingTest {
             "}" to GoxSyntaxHighlighter.OPERATOR,
         )),
         Case("§7 参数默认值", "func f(x int = 5) {}", listOf(
-            "func" to GoxSyntaxHighlighter.KEYWORD,
+            "func" to GoxSyntaxHighlighter.FUNCTION_KEYWORD,
             "5" to GoxSyntaxHighlighter.NUMBER,
         )),
         Case("§8.1 函数返回推断", "func add(x int, y int) { return x + y }", listOf(
-            "func" to GoxSyntaxHighlighter.KEYWORD,
+            "func" to GoxSyntaxHighlighter.FUNCTION_KEYWORD,
             "return" to GoxSyntaxHighlighter.KEYWORD,
         )),
         Case("§9 对象字面量", "x := { name: \"x\", age: 1 }", listOf(
@@ -135,7 +135,7 @@ class GoxSpecHighlightingTest {
             "age" to GoxSyntaxHighlighter.IDENTIFIER,
         )),
         Case("§10.1 联合类型与 is 守卫", "type Value = int | string; if v is string { return v }", listOf(
-            "type" to GoxSyntaxHighlighter.KEYWORD,
+            "type" to GoxSyntaxHighlighter.TYPE_KEYWORD,
             "|" to GoxSyntaxHighlighter.OPERATOR,
             "is" to GoxSyntaxHighlighter.KEYWORD,
         )),
@@ -148,8 +148,8 @@ class GoxSpecHighlightingTest {
             "=>" to GoxSyntaxHighlighter.OPERATOR,
         )),
         Case("§11.1 struct sig 字段", "type CardProps struct { sig name string; age int }", listOf(
-            "type" to GoxSyntaxHighlighter.KEYWORD,
-            "struct" to GoxSyntaxHighlighter.KEYWORD,
+            "type" to GoxSyntaxHighlighter.TYPE_KEYWORD,
+            "struct" to GoxSyntaxHighlighter.TYPE_KEYWORD,
             "sig" to GoxSyntaxHighlighter.KEYWORD,
             "name" to GoxSyntaxHighlighter.IDENTIFIER,
         )),

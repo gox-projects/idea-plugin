@@ -41,15 +41,22 @@ class GoxLexerSpecTest {
 
     @Test
     fun `go keywords are highlighted`() {
+        // 流程/声明关键字仍是通用 KEYWORD。
         val words = listOf(
-            "package", "import", "func", "var", "const", "type", "struct", "interface",
-            "map", "chan", "go", "defer", "select", "if", "else", "for", "range",
+            "package", "import", "var", "const",
+            "go", "defer", "select", "if", "else", "for", "range",
             "return", "switch", "case", "default", "break", "continue", "fallthrough",
         )
         for (w in words) {
             val toks = lex(w)
             assertEquals("$w 应识别为单个 KEYWORD", 1, toks.size)
             assertEquals("$w 应为 KEYWORD", GoxSyntaxHighlighter.KEYWORD, toks[0].second)
+        }
+        // func 是独立的函数关键字类。
+        assertEquals("func 应为 FUNCTION_KEYWORD", GoxSyntaxHighlighter.FUNCTION_KEYWORD, lex("func").single().second)
+        // type/struct/interface/map/chan 是独立的类型关键字类。
+        for (w in listOf("type", "struct", "interface", "map", "chan")) {
+            assertEquals("$w 应为 TYPE_KEYWORD", GoxSyntaxHighlighter.TYPE_KEYWORD, lex(w).single().second)
         }
     }
 
@@ -235,9 +242,9 @@ class GoxLexerSpecTest {
         // 普通字段仍是普通标识符色。
         val name = toks.firstOrNull { it.first == "name" }
         assertEquals("普通字段仍为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER, name!!.second)
-        // func 关键字本身仍是 KEYWORD。
+        // func 关键字本身是独立的 FUNCTION_KEYWORD。
         val kw = toks.firstOrNull { it.first == "func" }
-        assertEquals("func 仍是 KEYWORD", GoxSyntaxHighlighter.KEYWORD, kw!!.second)
+        assertEquals("func 应为 FUNCTION_KEYWORD", GoxSyntaxHighlighter.FUNCTION_KEYWORD, kw!!.second)
     }
 
     @Test
@@ -258,5 +265,39 @@ func f() {
         // 局部函数变量 cb 不在 struct 体内，不能误伤成函数声明色。
         assertEquals("局部函数变量仍为 IDENTIFIER", GoxSyntaxHighlighter.IDENTIFIER,
             toks.first { it.first == "cb" }.second)
+    }
+
+    // ---- 语义分类统一配色：同类同色，跨位置一致（用户要求）----
+
+    @Test
+    fun `func keyword is always FUNCTION_KEYWORD everywhere`() {
+        // func 在三种上下文都应是同一个 token：函数声明、匿名函数、函数类型字段。
+        val src = """func demo() { cb := func() {} }
+pub type R struct { onOut func(string) }
+""".trimIndent()
+        val funcs = lex(src).filter { it.first == "func" }
+        assertEquals("共 3 个 func 关键字", 3, funcs.size)
+        assertTrue("func 跨位置恒为 FUNCTION_KEYWORD",
+            funcs.all { it.second == GoxSyntaxHighlighter.FUNCTION_KEYWORD })
+    }
+
+    @Test
+    fun `type keywords are always TYPE_KEYWORD everywhere`() {
+        val src = "pub type Runner struct {}\nvar m map[string]int\nvar c chan int\n"
+        val kw = lex(src).filter { it.first in setOf("type", "struct", "map", "chan") }
+        assertTrue("type/struct/map/chan 恒为 TYPE_KEYWORD: $kw",
+            kw.isNotEmpty() && kw.all { it.second == GoxSyntaxHighlighter.TYPE_KEYWORD })
+    }
+
+    @Test
+    fun `type name is same token in declaration and reference`() {
+        // 结构体名 Runner 在声明处（type Runner struct）与引用处（var r Runner）
+        // 必须是同一个 token、同一种颜色——消除"声明青、引用绿"的不一致。
+        val src = "pub type Runner struct {\n\tname string\n}\nfunc f() {\n\tvar r Runner\n}\n"
+        val toks = lex(src)
+        val runners = toks.filter { it.first == "Runner" }
+        assertEquals("Runner 出现两次（声明+引用）", 2, runners.size)
+        assertTrue("类型名声明与引用应同为 TYPE_NAME: $runners",
+            runners.all { it.second == GoxSyntaxHighlighter.TYPE_NAME })
     }
 }

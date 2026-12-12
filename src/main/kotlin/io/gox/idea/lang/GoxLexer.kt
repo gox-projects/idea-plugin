@@ -176,6 +176,10 @@ class GoxLexer : LexerBase() {
         val word = buffer.subSequence(tokenStart, pos).toString()
         val prev = previousWord(tokenStart)
         return when {
+            // 语义分类关键字优先于通用 KEYWORD：func / type·struct·interface·map·chan
+            // 各自独立成类，保证同类同色、跨位置一致（用户要求统一配色）。
+            word in GoxSyntaxHighlighter.FUNCTION_KEYWORDS -> GoxSyntaxHighlighter.FUNCTION_KEYWORD
+            word in GoxSyntaxHighlighter.TYPE_KEYWORDS -> GoxSyntaxHighlighter.TYPE_KEYWORD
             word in GoxSyntaxHighlighter.KEYWORDS -> GoxSyntaxHighlighter.KEYWORD
             word in GoxSyntaxHighlighter.CONSTANTS -> GoxSyntaxHighlighter.CONSTANT
             prev == "func" -> GoxSyntaxHighlighter.FUNCTION_DECL
@@ -183,9 +187,8 @@ class GoxLexer : LexerBase() {
             // 预扫描保证只在 struct 体内、且名字后紧跟 func 关键字的名字才命中，
             // 不会误伤局部函数变量 `cb := func(){}`（不在 struct 体内 / 前面是 :=）。
             tokenStart in funcFieldStarts -> GoxSyntaxHighlighter.FUNCTION_DECL
-            // type X struct{...} -> 结构体名；type X int / type X interface{} -> 类型声明名
-            prev == "type" -> if (nextWord(pos) == "struct") GoxSyntaxHighlighter.STRUCT_NAME
-                              else GoxSyntaxHighlighter.TYPE_DECL
+            // type X ... -> 类型名（声明处）；与引用处统一为同一 token / 同一颜色。
+            prev == "type" -> GoxSyntaxHighlighter.TYPE_NAME
             prev == "enum" -> GoxSyntaxHighlighter.ENUM_NAME
             isEnumMember(tokenStart) -> GoxSyntaxHighlighter.ENUM_MEMBER
             isJsxContext(tokenStart) -> GoxSyntaxHighlighter.JSX_TAG

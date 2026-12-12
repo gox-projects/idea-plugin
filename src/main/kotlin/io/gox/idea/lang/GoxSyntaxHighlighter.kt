@@ -43,6 +43,10 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         // ---- 语义分级 token 类型 ----
         val FUNCTION_DECL = IElementType("GX_FUNCTION_DECL", GoxLanguage.INSTANCE)
         val FUNCTION_CALL = IElementType("GX_FUNCTION_CALL", GoxLanguage.INSTANCE)
+        // 语义分类关键字：func / type·struct·interface·map·chan 各自独立成类，
+        // 不再与 package·if·return 等流程关键字共用 KEYWORD——同类同色，跨位置一致。
+        val FUNCTION_KEYWORD = IElementType("GX_FUNCTION_KEYWORD", GoxLanguage.INSTANCE)
+        val TYPE_KEYWORD = IElementType("GX_TYPE_KEYWORD", GoxLanguage.INSTANCE)
         val TYPE_NAME = IElementType("GX_TYPE_NAME", GoxLanguage.INSTANCE)
         // Go/GX 预声明内置类型（string/int/bool/error/any…）：与自定义类型名、变量名都区分开
         val BUILTIN_TYPE = IElementType("GX_BUILTIN_TYPE", GoxLanguage.INSTANCE)
@@ -77,12 +81,18 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
                 TextAttributes(JBColor(Color(light), Color(dark)), null, null, null, Font.PLAIN)
             )
 
-        val FUNCTION_DECL_KEY = coloredKey("GX_FUNCTION_DECL", 0x0550AE, 0x79C0FF)  // 蓝：函数/方法声明
+        val FUNCTION_DECL_KEY = coloredKey("GX_FUNCTION_DECL", 0x0550AE, 0x79C0FF)  // 蓝：函数/方法声明（名字）
         val FUNCTION_CALL_KEY = coloredKey("GX_FUNCTION_CALL", 0x8250DF, 0xD2A8FF)  // 紫：函数/方法调用
-        val TYPE_NAME_KEY = coloredKey("GX_TYPE_NAME", 0x1A7F37, 0x7EE787)          // 绿：类型引用/大写名
+        // 函数关键字 func：独立语义类，蓝系但比函数声明名更亮，跨所有位置同色。
+        val FUNCTION_KEYWORD_KEY = coloredKey("GX_FUNCTION_KEYWORD", 0x0550AE, 0x79C0FF)
+        // 类型关键字 type/struct/interface/map/chan：独立语义类，青系，跨所有位置同色。
+        val TYPE_KEYWORD_KEY = coloredKey("GX_TYPE_KEYWORD", 0x0F766E, 0x2DD4BF)
+        // 类型名统一色：声明处与引用处、结构体名与别名，全部同色（同类同色）。
+        // 三者共用同一个 key 值，颜色一致；保留三个名字仅为兼容已有 token 常量。
+        val TYPE_NAME_KEY = coloredKey("GX_TYPE_NAME", 0x1A7F37, 0x7EE787)          // 绿：所有类型名（声明+引用）
         val BUILTIN_TYPE_KEY = coloredKey("GX_BUILTIN_TYPE", 0x0086B3, 0x56B6C2)    // 蓝青：内置类型(string/int…)
-        val STRUCT_NAME_KEY = coloredKey("GX_STRUCT_NAME", 0x0F766E, 0x2DD4BF)      // 青：结构体名
-        val TYPE_DECL_KEY = coloredKey("GX_TYPE_DECL", 0x0E7490, 0x67E8F9)          // 浅青：类型声明别名
+        val STRUCT_NAME_KEY = TYPE_NAME_KEY                                          // 结构体名 → 统一类型名色
+        val TYPE_DECL_KEY = TYPE_NAME_KEY                                            // 类型声明别名 → 统一类型名色
         val ENUM_NAME_KEY = coloredKey("GX_ENUM_NAME", 0x7E30A1, 0xDDB0F5)          // 紫粉：枚举名
         val ENUM_MEMBER_KEY = coloredKey("GX_ENUM_MEMBER", 0x9A6700, 0xE3B341)      // 橙棕：枚举成员
         val JSX_TAG_KEY = coloredKey("GX_JSX_TAG", 0xB91C1C, 0xFCA5A5)              // 红：JSX 标签
@@ -108,6 +118,8 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
             OPERATOR to arrayOf(OPERATOR_KEY),
             FUNCTION_DECL to arrayOf(FUNCTION_DECL_KEY),
             FUNCTION_CALL to arrayOf(FUNCTION_CALL_KEY),
+            FUNCTION_KEYWORD to arrayOf(FUNCTION_KEYWORD_KEY),
+            TYPE_KEYWORD to arrayOf(TYPE_KEYWORD_KEY),
             TYPE_NAME to arrayOf(TYPE_NAME_KEY),
             BUILTIN_TYPE to arrayOf(BUILTIN_TYPE_KEY),
             STRUCT_NAME to arrayOf(STRUCT_NAME_KEY),
@@ -126,6 +138,12 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         )
 
         val CONSTANTS: Set<String> = setOf("true", "false", "nil")
+
+        /** 函数语义关键字：func 单独成类，跨所有位置同色。 */
+        val FUNCTION_KEYWORDS: Set<String> = setOf("func")
+
+        /** 类型语义关键字：type/struct/interface/map/chan 单独成类，跨所有位置同色。 */
+        val TYPE_KEYWORDS: Set<String> = setOf("type", "struct", "interface", "map", "chan")
 
         /** Go/GX 预声明类型：作为类型位（参数/字段/返回值）出现时用独立颜色。 */
         val BUILTIN_TYPES: Set<String> = setOf(

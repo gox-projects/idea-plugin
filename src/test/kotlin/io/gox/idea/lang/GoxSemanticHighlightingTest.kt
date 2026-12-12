@@ -56,16 +56,18 @@ class GoxSemanticHighlightingTest {
 
     @Test
     fun `type names after type keyword are classified as type`() {
-        assertEquals(GoxSyntaxHighlighter.STRUCT_NAME, typeOf("type Point struct { X int }", "Point"))
-        assertEquals(GoxSyntaxHighlighter.TYPE_DECL, typeOf("type Status int", "Status"))
+        // 统一配色：struct 名 / 类型别名 / 大写引用 全部同为 TYPE_NAME。
+        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf("type Point struct { X int }", "Point"))
+        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf("type Status int", "Status"))
         assertEquals(GoxSyntaxHighlighter.ENUM_NAME, typeOf("pub enum color { red }", "color"))
     }
 
     @Test
-    fun `struct type declaration alias and enum name are distinct colors`() {
+    fun `type name declarations share one color but enum stays distinct`() {
+        // 类型名声明（struct/别名）统一同色；枚举名/成员仍是独立语义类。
         val src = "type Point struct { X int }; type Status int; pub enum color { red }"
-        assertEquals(GoxSyntaxHighlighter.STRUCT_NAME, typeOf(src, "Point"))
-        assertEquals(GoxSyntaxHighlighter.TYPE_DECL, typeOf(src, "Status"))
+        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf(src, "Point"))
+        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, typeOf(src, "Status"))
         assertEquals(GoxSyntaxHighlighter.ENUM_NAME, typeOf(src, "color"))
         assertEquals(GoxSyntaxHighlighter.ENUM_MEMBER, typeOf(src, "red"))
     }
@@ -107,10 +109,11 @@ class GoxSemanticHighlightingTest {
 
     @Test
     fun `builtin type used as declaration name keeps declaration color`() {
-        // 边界：`type string int` 里第一个 string 是声明名，不能被内置类型规则抢走。
+        // 边界：`type string int` 里第一个 string 是声明名，不能被内置类型规则抢走；
+        // 统一配色后声明名走 TYPE_NAME（与所有类型名同色）。
         val toks = lex("type string int")
         val first = toks.first { it.first == "string" }
-        assertEquals(GoxSyntaxHighlighter.TYPE_DECL, first.second)
+        assertEquals(GoxSyntaxHighlighter.TYPE_NAME, first.second)
     }
 
     // ---- 枚举成员 ----
@@ -154,20 +157,27 @@ class GoxSemanticHighlightingTest {
     @Test
     fun `semantic token kinds map to distinct keys`() {
         val hi = GoxSyntaxHighlighter()
+        // 统一配色后：STRUCT_NAME/TYPE_DECL 与 TYPE_NAME 共用同一 key（类型名同类同色）。
+        val typeNameKey = hi.getTokenHighlights(GoxSyntaxHighlighter.TYPE_NAME).single()
+        assertEquals("结构体名与类型名同色", typeNameKey,
+            hi.getTokenHighlights(GoxSyntaxHighlighter.STRUCT_NAME).single())
+        assertEquals("类型别名与类型名同色", typeNameKey,
+            hi.getTokenHighlights(GoxSyntaxHighlighter.TYPE_DECL).single())
+
         val keys = listOf(
             GoxSyntaxHighlighter.FUNCTION_DECL,
             GoxSyntaxHighlighter.FUNCTION_CALL,
+            GoxSyntaxHighlighter.FUNCTION_KEYWORD,
+            GoxSyntaxHighlighter.TYPE_KEYWORD,
             GoxSyntaxHighlighter.TYPE_NAME,
             GoxSyntaxHighlighter.BUILTIN_TYPE,
-            GoxSyntaxHighlighter.STRUCT_NAME,
-            GoxSyntaxHighlighter.TYPE_DECL,
             GoxSyntaxHighlighter.ENUM_NAME,
             GoxSyntaxHighlighter.ENUM_MEMBER,
             GoxSyntaxHighlighter.JSX_TAG,
             GoxSyntaxHighlighter.JSX_ATTRIBUTE,
             GoxSyntaxHighlighter.IDENTIFIER,
         ).map { hi.getTokenHighlights(it).single() }
-        assertEquals("方法/变量/结构体/类型/枚举/JSX 应各自独立配色", keys.size, keys.toSet().size)
+        assertEquals("各语义类应各自独立配色", keys.size, keys.toSet().size)
     }
 
     @Test
