@@ -12,6 +12,7 @@ import com.intellij.psi.SingleRootFileViewProvider
 import dev.remotepsi.nativeast.NativeAstBuilder
 import dev.remotepsi.nativeast.NativeTreeIndexer
 import dev.remotepsi.psi.ByidTreeService
+import dev.remotepsi.psi.RemoteDocumentSync
 import dev.remotepsi.psi.RemotePsiBridge
 import dev.remotepsi.psi.RemotePsiContext
 import dev.remotepsi.reader.SnapshotReader
@@ -70,6 +71,22 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
             NativeTreeIndexer.attach(built.psiFile, reader)
             RemotePsiContext.attach(built.psiFile, RemotePsiContext(reader, rpc, documentId))
             RemotePsiBridge.get(manager.project).bind(file, reader, rpc)
+
+            // 【编辑实时语义】gx.Service 的 docState 只在首次 open 时写入；不挂这个钩子，
+            // 键盘编辑后 PSI 文本跟 Document 走（§19 已修），但补全/诊断/hover/跳转仍查
+            // 打开时的旧 docState —— 用户新敲的 `r.` 无候选、新输入的错误不报红。
+            // 每次编辑用【同一 uri/身份/版本】重开：只替换 docState 的 query/table/ast/text，
+            // 不改变 RemotePsiContext 的 snapshotId/version（避免语义查询被判 stale）。
+            // PSI 自愈路径用专用 gx://self-heal uri，不会覆盖生产 docState。
+            RemoteDocumentSync.ensureDocument(manager.project, file, reader)
+            RemoteDocumentSync.setEditHook(documentId) { _, text ->
+                try {
+                    rpc.refresh(text)
+                } catch (t: Throwable) {
+                    LOG.warn("sync edited text to JNI service failed: ${file.path}", t)
+                }
+            }
+
             built.provider ?: decline(manager, file, eventSystemEnabled)
         } catch (t: Throwable) {
             // IDEA 契约：控制流异常（CannotReadException / ProcessCanceledException 等）

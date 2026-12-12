@@ -20,14 +20,15 @@ class RemoteSemanticHighlightAnnotator : Annotator {
         if (element !is com.intellij.psi.PsiFile) return // 只在根文件触发一次
         val ctx = RemotePsiContext.ofFile(element) ?: return
         val rpc = ctx.rpc
-        val snapshot = ctx.reader
 
         val uri = element.virtualFile?.url ?: element.name
         val tokens = rpc.semanticTokens(ctx.snapshotId, ctx.documentVersion, uri)
             ?: return
         if (tokens.isEmpty()) return
 
-        val size = snapshot.sourceTextSize.toInt()
+        // JNI docState 随键盘编辑刷新，可能领先于本轮 annotator 的 PSI 文本；
+        // 用当前 PSI 元素范围夹住 token，避免 AnnotationHolder 越界 SEVERE。
+        val size = element.textRange.endOffset
         for (t in tokens) {
             val key = keyOf(t.role) ?: continue
             val start = Math.max(0, Math.min(t.startUtf16, size))

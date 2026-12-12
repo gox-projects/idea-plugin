@@ -25,11 +25,10 @@ public final class RemoteGotoDeclarationHandler implements GotoDeclarationHandle
         RemotePsiContext ctx = RemotePsiContext.of(source);
         if (ctx == null) return null;
 
-        // 1) 同文档定义：走精确语义图 resolve（零 RPC，读本地缓存）。
-        PsiElement sameFile = RemotePsiContext.resolveElement(source);
-        if (sameFile != null) return new PsiElement[]{sameFile};
-
-        // 2) std/GOROOT 外部符号：resolve 无定义边时，查预取的跨文件定义缓存。
+        // 语义定义统一走 JNI (uri,line,col) → gx-core Definition：
+        // resolve(nodeId) 在多 provider/懒解析场景下可能返回另一个 PSI 树的失效元素，
+        // 平台拿到后无法导航（"Cannot find declaration to go to"）。JNI 路径直接返回
+        // 目标 startUtf16，在当前文件或外部文件里定位，始终拿到活动 PSI 元素。
         //    缓存 key 是语义 token 起点 startUtf16；优先用元素起点（与 hover 命中规则
         //    一致），光标 offset 兜底（光标落在标识符中间时元素起点更准）。
         String uri = source.getContainingFile() != null
@@ -41,8 +40,17 @@ public final class RemoteGotoDeclarationHandler implements GotoDeclarationHandle
         if (def == null && elementStart != offset) {
             def = ctx.getRpc().definition(ctx.getSnapshotId(), ctx.getDocumentVersion(), offset, uri);
         }
-        if (def == null || !def.isExternal()) return null;
-        PsiElement ext = ExternalDefinitionTarget.resolve(source.getProject(), def);
-        return ext == null ? null : new PsiElement[]{ext};
+        if (def == null) return null;
+        if (def.isExternal()) {
+            PsiElement ext = ExternalDefinitionTarget.resolve(source.getProject(), def);
+            return ext == null ? null : new PsiElement[]{ext};
+        }
+        // 同文档定义：nodeId 反查偶尔因懒解析/副本 PSI 失配而拿不到目标元素，
+        // 用 gx-core 返回的 startUtf16 在当前文件里兜底定位声明（与 hover 同源）。
+        if (source.getContainingFile() != null) {
+            PsiElement local = source.getContainingFile().findElementAt(def.startUtf16);
+            if (local != null) return new PsiElement[]{local};
+        }
+        return null;
     }
 }

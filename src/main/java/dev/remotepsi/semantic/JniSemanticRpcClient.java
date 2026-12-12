@@ -11,6 +11,7 @@ import io.gox.idea.nativebridge.GxNativeBridge;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * JNI 语义客户端：实现 SemanticRpcClient 契约，但所有查询走进程内 .so（GxNativeBridge），
@@ -25,8 +26,14 @@ import java.util.concurrent.CompletableFuture;
 public final class JniSemanticRpcClient implements SemanticRpcClient {
     private static final Gson GSON = new Gson();
 
+    /**
+     * 同一 documentId 在 IDE 里可能有两个 provider/client 实例（物理文件 + 非物理副本）。
+     * 编辑钩子只会命中其中一个，若 source 存在实例字段里，另一个实例的
+     * offset→行列换算仍用打开时的旧文本 → 补全/诊断坐标错位。按 documentId 共享最新文本。
+     */
+    private static final ConcurrentHashMap<Long, String> LIVE_SOURCE = new ConcurrentHashMap<>();
+
     private final String uri;
-    private final String source;
     private final long snapshotId;
     private final long version;
     private final long documentId;
@@ -37,14 +44,28 @@ public final class JniSemanticRpcClient implements SemanticRpcClient {
     public JniSemanticRpcClient(String uri, String source, long snapshotId, long version, long documentId) {
         GxNativeBridge.INSTANCE.ensureLoaded();
         this.uri = uri;
-        this.source = source;
         this.snapshotId = snapshotId;
         this.version = version;
         this.documentId = documentId;
+        LIVE_SOURCE.put(documentId, source);
         this.snapshotBytes = GxNativeBridge.INSTANCE.open(uri, source, version, snapshotId, documentId);
     }
 
     public byte[] getSnapshotBytes() { return snapshotBytes; }
+
+    /**
+     * Document 已编辑：用【同一身份/版本】刷新 gx.Service 的 docState，并同步本客户端的
+     * 文本副本。身份不变 → RemotePsiContext 的 snapshotId/version 不会判 stale；文本更新
+     * → 补全/诊断/hover/跳转查询的 offset→行列换算与最新文档一致。
+     */
+    public void refresh(String text) {
+        LIVE_SOURCE.put(documentId, text);
+        GxNativeBridge.INSTANCE.open(uri, text, version, snapshotId, documentId);
+    }
+
+    private String liveSource() {
+        return LIVE_SOURCE.getOrDefault(documentId, "");
+    }
 
     private boolean stale(long snap, long ver) {
         return snap != snapshotId || ver != version;
@@ -53,10 +74,11 @@ public final class JniSemanticRpcClient implements SemanticRpcClient {
     // ---- offset(UTF-16) -> (line 0基, byteCol 0基) ----
     private int[] lineCol(int offsetUtf16) {
         // source 以 UTF-16 code unit 计；Java String 的 char 即 UTF-16 code unit。
-        int n = Math.min(Math.max(offsetUtf16, 0), source.length());
+        String cur = liveSource();
+        int n = Math.min(Math.max(offsetUtf16, 0), cur.length());
         int line = 0, col = 0;
         for (int i = 0; i < n; i++) {
-            char c = source.charAt(i);
+            char c = cur.charAt(i);
             if (c == '\n') { line++; col = 0; } else { col++; }
         }
         return new int[]{line, col};
@@ -203,15 +225,16 @@ public final class JniSemanticRpcClient implements SemanticRpcClient {
 
     /** (0 基行, 行内 UTF-16 code unit 列) → 整篇 UTF-16 offset；越界夹到文本末尾。 */
     private int lineColOffset(int line, int col) {
+        String cur = liveSource();
         int lineStart = 0; // 第 0 行首
         int curLine = 0;
-        while (curLine < line && lineStart < source.length()) {
-            int nl = source.indexOf('\n', lineStart);
-            if (nl < 0) return source.length(); // 行号超出
+        while (curLine < line && lineStart < cur.length()) {
+            int nl = cur.indexOf('\n', lineStart);
+            if (nl < 0) return cur.length(); // 行号超出
             lineStart = nl + 1;
             curLine++;
         }
-        return Math.min(lineStart + Math.max(col, 0), source.length());
+        return Math.min(lineStart + Math.max(col, 0), cur.length());
     }
 
     // ---- JSON helpers ----

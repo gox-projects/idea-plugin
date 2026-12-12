@@ -32,9 +32,12 @@ public final class RemoteDiagnosticAnnotator implements Annotator {
         String uri = file.getVirtualFile() != null ? file.getVirtualFile().getUrl() : file.getName();
 
         SemanticRpcClient.Diagnostic[] items = rpc.diagnose(ctx.getSnapshotId(), ctx.getDocumentVersion(), uri);
+        // JNI docState 会随每次键盘编辑刷新，可能比本轮 annotator 看到的 PSI 树更新；
+        // 越界的诊断必须跳过，否则 AnnotationHolder 抛 "Range must be inside element" SEVERE。
+        int fileEnd = element.getTextRange().getEndOffset();
         for (SemanticRpcClient.Diagnostic d : items) {
             int end = Math.max(d.endUtf16, d.startUtf16);
-            if (d.startUtf16 < 0 || end > snapshot.sourceTextSize) continue;
+            if (d.startUtf16 < 0 || d.startUtf16 > fileEnd || end > fileEnd) continue;
             HighlightSeverity severity = d.severity <= 1
                     ? HighlightSeverity.ERROR : HighlightSeverity.WARNING;
             holder.newAnnotation(severity, d.message)
