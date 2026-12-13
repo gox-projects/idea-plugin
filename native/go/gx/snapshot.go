@@ -2,7 +2,7 @@
 // Snapshot + 语义表，使 .gx 语言走通 byId 本地对象树链路（languageId=6）。
 //
 // 职责边界（与 simplelang/toml/json adapter 同款）：
-//   - 结构层：gxcore.Parse → []snapshot.LogicalNode → snapshot.Build。
+//   - 结构层：parseCompat(compiler.Parse) → []snapshot.LogicalNode → snapshot.Build。
 //   - 语义层：gxcore.Analyze → semantic.Table（精确边 refToDef/defToRefs）。
 //   - 不改 gxcore 的任何行为；不改 framework 的 Snapshot ABI。
 //   - nodeId 由 gxcore 用与 framework 相同的 FNV 结构路径算法生成，直接透传。
@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"sort"
 
-	gxcore "github.com/robertpanvip/gox-core/pkg/gxcore"
 	"remote-psi/runtime-go/snapshot"
 )
 
@@ -35,7 +34,7 @@ const ParserVersionGX uint32 = 1
 //
 // nodeId 已在 gxcore 固化（FNV 结构路径），本函数只重排 Snapshot 节点表的物理
 // 顺序，不改任何身份/语义边——LSP 侧继续用原 gxcore 查询，行为完全不变。
-func sourcePreorder(ast *gxcore.AST) []int {
+func sourcePreorder(ast *compatAST) []int {
 	n := ast.Size()
 	out := make([]int, 0, n)
 	if n == 0 {
@@ -106,7 +105,7 @@ func sourcePreorder(ast *gxcore.AST) []int {
 // BuildSnapshotBytes 把 GX 源码解析成 framework Snapshot 字节。
 // 产物可直接喂给 semantic.NewLocalTreeView，走结构 op 本地短路（零 IPC）。
 func BuildSnapshotBytes(src string, snapshotID, documentID, version uint64) ([]byte, error) {
-	ast := gxcore.Parse(src)
+	ast := parseCompat(src)
 	if ast == nil || ast.Size() == 0 {
 		return nil, fmt.Errorf("gx: empty AST")
 	}
@@ -126,7 +125,7 @@ func BuildSnapshotBytes(src string, snapshotID, documentID, version uint64) ([]b
 	// 单调不重叠，起点相同的后一个叶子会被吞掉，导致 Snapshot 节点数 != PSI
 	// 节点数（复杂 main.gx：67 vs 61），生产守卫抛异常、复杂 .gx 语义不可用。
 	// 桥接层投影时把这类"覆盖型 childless 锚点"降为非叶子（改由 START/END 承载），
-	// 既保留节点身份/nodeId 与语义边（gxcore AST 本身不变，语义查询照旧），又满足
+	// 既保留节点身份/nodeId 与语义边（compiler AST 本身不变，语义查询照旧），又满足
 	// PsiBuilder 的 token 单调性——从数据源对齐，不放宽任何守卫（评审 P1-2）。
 	prevLeafEnd := -1
 	for _, i := range order {

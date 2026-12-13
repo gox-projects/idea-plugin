@@ -8,26 +8,28 @@ import (
 )
 
 // BuildSymbols 把 GX 源码构建成 framework 语义表。
-// 语义层复用 gox-core 的 syntax.Bind 词法作用域引擎（经 gxcore.Analyze），
+// 语义层复用 gox-core 的词法作用域引擎（经 gxcore.Analyze(src)），
 // 物化精确边 refToDef/defToRefs——不是按名字的全局扫描。
 //
+// gox-core bc1b396 起：gxcore.Analyze 只吃源码（语义权威在 compiler.Bind），
+// 结构树经 parseCompat 从 compiler.Parse 投影得到，用于补 ParentID。
 // snapshotID/documentVersion 与同批 BuildSnapshotBytes 一致，供消费方丢弃过期结果。
 func BuildSymbols(src string, snapshotID, documentVersion uint64) (*semantic.Table, error) {
-	ast := gxcore.Parse(src)
+	ast := parseCompat(src)
 	if ast == nil || ast.Size() == 0 {
 		return nil, fmt.Errorf("gx: empty AST")
 	}
-	sema := gxcore.Analyze(ast)
+	sema := gxcore.Analyze(src)
 	if sema == nil {
 		return nil, fmt.Errorf("gx: empty semantics")
 	}
 
 	symbols := make([]semantic.Symbol, 0, len(sema.Symbols))
 	for _, gs := range sema.Symbols {
-		node := ast.NodeByID(gs.NodeID)
+		node := ast.NodeByID(uint64(gs.NodeID))
 		parentID := uint64(0)
 		if node != nil && node.Parent >= 0 {
-			parentID = uint64(ast.Nodes[node.Parent].ID)
+			parentID = ast.Nodes[node.Parent].ID
 		}
 		kind := semantic.KindDefinition
 		if gs.Kind == gxcore.SymReference {

@@ -3,7 +3,7 @@
 // 与 BuildSnapshotBytes 的区别：
 //   - BuildSnapshotBytes 产出 framework 的二进制 Snapshot（Header/NodeTable/StringTable），
 //     供 SnapshotReader mmap + NativeAstBuilder 模拟 RemoteAstNode 建树——这正是要废弃的重壳。
-//   - FlatParse 直接把 gxcore.Parse 的扁平 ast.Nodes 投影成「源码序前序的扁平 NodeRecord 数组」，
+//   - FlatParse 直接把 compiler.Parse 指针树（经 astcompat 投影）转成「源码序前序的扁平 NodeRecord 数组」，
 //     JSON 返回给 Kotlin；Kotlin 侧用 PsiBuilder 的 mark/advanceLexer/done 构建 IntelliJ 原生 AST，
 //     语言为 GoX 真实语言（非虚拟 RemotePSI），生命周期交还 IntelliJ Document。
 //
@@ -23,11 +23,10 @@ package gx
 import (
 	"unicode/utf8"
 
-	gxcore "github.com/robertpanvip/gox-core/pkg/gxcore"
-	"github.com/robertpanvip/gox-core/pkg/syntax"
+	"github.com/robertpanvip/gox-core/pkg/syntaxapi"
 )
 
-// FlatNode 是扁平 AST 的一条记录（紧凑下标索引，字段来自 gxcore.Node）。
+// FlatNode 是扁平 AST 的一条记录（紧凑下标索引，字段来自 compatNode）。
 type FlatNode struct {
 	Index        int    `json:"index"`
 	Kind         uint16 `json:"kind"`
@@ -44,14 +43,14 @@ type FlatNode struct {
 	Declaration  bool   `json:"declaration,omitempty"`
 }
 
-// FlatToken 是独立词法流里的一条 token（来自 syntax.AllTokens，连续覆盖全文）。
+// FlatToken 是独立词法流里的一条 token（来自 syntaxapi.AllTokens，连续覆盖全文）。
 //
 // 与 FlatNode（语义结构）分离：语义叶子不连续覆盖全文，不能当 lexer token——
 // 否则出现区间拉伸/吞并（PoC 已验证）。Tokens[] 作为 lexer 的唯一 token 源，
 // Nodes[] 只负责 START/END 结构，二者按 UTF-16 偏移对齐。
 type FlatToken struct {
 	Index      int    `json:"index"`
-	Kind       int    `json:"kind"`       // syntax.Kind：0=Space 1=Newline 2=Ident ... 10=EOF
+	Kind       int    `json:"kind"`       // syntaxapi.Kind：0=Space 1=Newline 2=Ident ... 10=EOF
 	KindName   string `json:"kindName"`   // "space"/"newline"/"ident"/... 供 Kotlin 兜底
 	StartUtf16 int    `json:"startUtf16"` // UTF-16 code unit 半开区间
 	EndUtf16   int    `json:"endUtf16"`
@@ -89,13 +88,13 @@ func utf16OffAt(src string, byteOff int) int {
 	return units
 }
 
-// flatTokens 从 syntax 词法流产出连续覆盖全文的 FlatToken（跳过 EOF）。
+// flatTokens 从 syntaxapi 词法流产出连续覆盖全文的 FlatToken（跳过 EOF）。
 func flatTokens(src string) []FlatToken {
-	toks := syntax.New(src).AllTokens()
+	toks := syntaxapi.New(src).AllTokens()
 	out := make([]FlatToken, 0, len(toks))
 	idx := 0
 	for _, t := range toks {
-		if t.Kind == syntax.EOF {
+		if t.Kind == syntaxapi.EOF {
 			continue
 		}
 		startByte := t.Pos.Offset
@@ -118,27 +117,21 @@ func flatTokens(src string) []FlatToken {
 // FlatParse 把源码解析成源码序前序的扁平节点数组。
 //
 // 关键步骤（与 BuildSnapshotBytes 完全同一套不变量，保证 PsiBuilder token 单调）：
-//  1. sourcePreorder(ast)：根 DFS、子节点按子树最小叶子偏移排序 → 前序 == 源码序；
+//  1. parseCompat(src)：compiler.Parse 指针树 → 源码序前序扁平 compatAST（astcompat.go）。
+//     compatAST 的索引已是源码序前序、Parent/Children 均为紧凑索引，无需二次重排；
 //  2. 覆盖型 childless 锚点（起点落在前一叶子区间内）降级为非叶子（由 START/END 承载）；
-//  3. 紧凑下标重映射：原 ast 索引 → 前序紧凑下标，重建 parent/firstChild/nextSibling。
+//  3. 直接从 compatNode.Fields 生成 parent/firstChild/nextSibling。
 func FlatParse(src string) (*FlatResult, error) {
 	toks := flatTokens(src)
-	ast := gxcore.Parse(src)
+	ast := parseCompat(src)
 	if ast == nil || ast.Size() == 0 {
 		return &FlatResult{Source: src, Nodes: []FlatNode{}, Tokens: toks}, nil
 	}
-	order := sourcePreorder(ast) // 原索引 -> 前序位置：order[compact] = original
 
-	// original -> compact 反查表
-	compactOf := make([]int, ast.Size())
-	for compact, original := range order {
-		compactOf[original] = compact
-	}
-
-	nodes := make([]FlatNode, 0, len(order))
+	nodes := make([]FlatNode, 0, ast.Size())
 	prevLeafEnd := -1
-	for compact, original := range order {
-		n := &ast.Nodes[original]
+	for i := range ast.Nodes {
+		n := &ast.Nodes[i]
 		leaf := false
 		if len(n.Children) == 0 {
 			// 仅当不与前一叶子区间重叠时才标为叶子 token（覆盖型锚点降级为复合节点）。
@@ -148,37 +141,28 @@ func FlatParse(src string) (*FlatResult, error) {
 			}
 		}
 
-		parent := -1
-		if n.Parent >= 0 {
-			if p, ok := safeCompact(compactOf, n.Parent); ok {
-				parent = p
-			}
-		}
+		parent := n.Parent
 		firstChild, nextSibling := -1, -1
 		if len(n.Children) > 0 {
-			if c, ok := safeCompact(compactOf, n.Children[0]); ok {
-				firstChild = c
-			}
+			firstChild = n.Children[0]
 		}
-		// nextSibling：在父的 Children 列表里找当前 original 的后继。
-		if n.Parent >= 0 {
+		// nextSibling：在父的 Children 列表里找当前索引的后继。
+		if n.Parent >= 0 && n.Parent < len(ast.Nodes) {
 			pn := &ast.Nodes[n.Parent]
-			for i, ci := range pn.Children {
-				if ci == original && i+1 < len(pn.Children) {
-					if s, ok := safeCompact(compactOf, pn.Children[i+1]); ok {
-						nextSibling = s
-					}
+			for k, ci := range pn.Children {
+				if ci == i && k+1 < len(pn.Children) {
+					nextSibling = pn.Children[k+1]
 					break
 				}
 			}
 		}
 
 		nodes = append(nodes, FlatNode{
-			Index:       compact,
+			Index:       i,
 			Kind:        uint16(n.Kind),
 			KindName:    n.Kind.String(),
 			Name:        n.Name,
-			NodeID:      uint64(n.ID),
+			NodeID:      n.ID,
 			Parent:      parent,
 			FirstChild:  firstChild,
 			NextSibling: nextSibling,
@@ -190,11 +174,4 @@ func FlatParse(src string) (*FlatResult, error) {
 		})
 	}
 	return &FlatResult{Source: src, Nodes: nodes, Tokens: toks, Count: len(nodes)}, nil
-}
-
-func safeCompact(m []int, original int) (int, bool) {
-	if original < 0 || original >= len(m) {
-		return 0, false
-	}
-	return m[original], true
 }

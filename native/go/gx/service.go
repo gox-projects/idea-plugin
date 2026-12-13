@@ -1,7 +1,7 @@
 // Package gx service.go —— GX 语言服务进程（docs/24 §2.3 P4）。
 //
 // 它是 tsgoserver 的 GX 对应物，但不需要外部 LSP：语言语义完全来自 gox-core
-// 统一核心（gxcore.Parse/Analyze/Query），framework 只负责编码成 Snapshot +
+// 统一核心（compiler.Parse 经 astcompat 投影 / gxcore.Analyze/Query），framework 只负责编码成 Snapshot +
 // 精确语义边，经 byId / RPC 喂给 idea-plugin。
 //
 // 能力对齐 tsgoserver：OPEN_DOCUMENT / RESOLVE / FIND_USAGES / RENAME /
@@ -15,7 +15,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/robertpanvip/gox-core/pkg/syntax"
+	"github.com/robertpanvip/gox-core/pkg/compiler"
+	"github.com/robertpanvip/gox-core/pkg/syntaxapi"
 	gxcore "github.com/robertpanvip/gox-core/pkg/gxcore"
 	"remote-psi/runtime-go/semantic"
 	"remote-psi/runtime-go/snapshot"
@@ -74,7 +75,7 @@ type docState struct {
 	snapshotPath string
 	query        *gxcore.Query
 	table        *semantic.Table
-	ast          *gxcore.AST
+	ast          *compatAST
 }
 
 // DocMeta 是一个已打开 GX 文档的 Snapshot 元信息（对齐 tsgo.DocMeta）。
@@ -116,7 +117,7 @@ func (s *Service) OpenDocument(uri, text string, version, snapshotID, documentID
 	if err != nil {
 		return nil, err
 	}
-	ast := gxcore.Parse(text)
+	ast := parseCompat(text)
 	q := gxcore.NewQuery(text)
 
 	ip := ""
@@ -244,7 +245,7 @@ func (s *Service) HoverNodeID(uri string, nodeID uint64) (*HoverOut, error) {
 		out := &HoverOut{Name: std.Name, TypeText: std.Signature, Doc: std.Markdown, Role: int(gxcore.RoleFunction)}
 		if sym.Name != "" {
 			out.StartUtf16, out.EndUtf16 = sym.StartUtf16, sym.EndUtf16
-		} else if n := d.ast.NodeByID(gid); n != nil {
+		} else if n := d.ast.NodeByID(uint64(gid)); n != nil {
 			out.StartUtf16, out.EndUtf16 = uint32(n.StartUTF16), uint32(n.EndUTF16)
 		}
 		return out, nil
@@ -269,7 +270,7 @@ func (s *Service) HoverNodeID(uri string, nodeID uint64) (*HoverOut, error) {
 // id 是引用节点（如 fmt.Sprintf 的 Sprintf）；取其 AST 字节偏移交给 gxcore.StdHover。
 // 非 std 符号返回 nil。
 func (s *Service) stdHoverFallback(d *docState, id uint64) *gxcore.StdHoverResult {
-	n := d.ast.NodeByID(gxcore.NodeID(id))
+	n := d.ast.NodeByID(id)
 	if n == nil || n.Name == "" {
 		return nil
 	}
@@ -306,13 +307,14 @@ func (s *Service) Hover(uri string, line, byteCol int) (*HoverOut, error) {
 		if n == nil || n.Name == "" {
 			return nil, nil
 		}
-		std := gxcore.StdHover(d.text, n.Start)
+		std := gxcore.StdHover(d.text, n.Start().Offset)
 		if std == nil {
 			return nil, nil
 		}
+		bs, be := compilerNodeRange(d.text, n)
 		return &HoverOut{Name: std.Name, TypeText: std.Signature, Doc: std.Markdown,
 			Role: int(gxcore.RoleFunction),
-			StartUtf16: uint32(n.StartUTF16), EndUtf16: uint32(n.EndUTF16)}, nil
+			StartUtf16: uint32(bs), EndUtf16: uint32(be)}, nil
 	}
 	return s.HoverNodeID(uri, uint64(*id))
 }
@@ -372,7 +374,7 @@ func (s *Service) Diagnostics(uri string) ([]DiagnosticOut, error) {
 		if g.Line >= 0 && g.Line < len(lines) {
 			lineText = lines[g.Line]
 		}
-		col := syntax.ByteColToUtf16Col(lineText, g.Col)
+		col := syntaxapi.ByteColToUtf16Col(lineText, g.Col)
 		out = append(out, DiagnosticOut{
 			Line:        g.Line,
 			Utf16Col:    col,
@@ -391,7 +393,7 @@ type FormatOut struct {
 	Changed bool   `json:"changed"`
 }
 
-// Format 格式化 GX 源码全文（与 VSCode LSP / gox fmt CLI 同源的 syntax.Format）。
+// Format 格式化 GX 源码全文（与 VSCode LSP / gox fmt CLI 同源的 gxcore.Format）。
 //
 // src 由调用方传入编辑器当前文档全文（而非 open 时的 d.text 快照），
 // 确保格式化基于用户最新编辑内容。空源码原样返回。
@@ -517,7 +519,7 @@ func (s *Service) stdDefinitionFallback(d *docState, line, byteCol int) (*FileDe
 	if n == nil || n.Name == "" {
 		return nil, nil
 	}
-	sd := gxcore.StdDefinition(d.text, n.Start)
+	sd := gxcore.StdDefinition(d.text, n.Start().Offset)
 	if sd == nil {
 		return nil, nil
 	}
@@ -528,6 +530,20 @@ func (s *Service) stdDefinitionFallback(d *docState, line, byteCol int) (*FileDe
 }
 
 // lineByteColOffset 把 0 基 (line, byteCol) 转成源码字节偏移；越界返回 -1。
+// compilerNodeRange 取 compiler.Node 覆盖源码的 UTF-16 半开区间。
+// compiler.Node.Start()/End() 返回叶 Tok.Pos（起点），终点需加末叶文本长度。
+func compilerNodeRange(src string, n *compiler.Node) (int, int) {
+	if n == nil {
+		return 0, 0
+	}
+	bs := n.Start().Offset
+	be := n.End().Offset + len(rightmostLeafText(n))
+	if be < bs {
+		be = bs
+	}
+	return utf16OffAt(src, bs), utf16OffAt(src, be)
+}
+
 func lineByteColOffset(src string, line, byteCol int) int {
 	if line < 0 || byteCol < 0 {
 		return -1

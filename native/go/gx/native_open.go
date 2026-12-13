@@ -29,7 +29,7 @@ func (s *Service) OpenInMemory(uri, text string, version, snapshotID, documentID
 	if err != nil {
 		return nil, err
 	}
-	ast := gxcore.Parse(text)
+	ast := parseCompat(text)
 	q := gxcore.NewQuery(text)
 
 	ip := ""
