@@ -135,7 +135,9 @@ func FlatParse(src string) (*FlatResult, error) {
 		leaf := false
 		if len(n.Children) == 0 {
 			// 仅当不与前一叶子区间重叠时才标为叶子 token（覆盖型锚点降级为复合节点）。
-			if n.Start >= prevLeafEnd {
+			// 与 snapshot.go BUG-5 同因：零长度哨兵叶（[N,N)）若标为 leaf，
+			// PsiBuilder 不物化空 token → PSI 比节点表少 1，破坏一一对应。降级为复合节点。
+			if n.Start >= prevLeafEnd && n.End > n.Start {
 				leaf = true
 				prevLeafEnd = n.End
 			}

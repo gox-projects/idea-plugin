@@ -137,7 +137,15 @@ func BuildSnapshotBytes(src string, snapshotID, documentID, version uint64) ([]b
 		if len(n.Children) == 0 {
 			// 仅当该 childless 锚点不与前一个叶子 token 区间重叠时才标为叶子；
 			// 覆盖型锚点（Start 落在前一叶子 [Start,End) 内）降级为复合节点。
-			if n.Start >= prevLeafEnd {
+			//
+			// BUG-5（bc1b396 结构 AST 适配）：compiler.Parse 在源码末尾会额外产出
+			// 一个零长度 OPERATOR 哨兵叶（如 [162,162)）。PsiBuilder 的 advanceLexer
+			// 不会为空 token 物化 ASTNode——若把它标为 flagLeaf，Kotlin 建出的 PSI
+			// 树会比 Snapshot 节点表少 1 个节点，触发 RealPsiByIdExecutor 的
+			// "Snapshot/PSI node count mismatch" → 原生树降级 → 补全/跳转全失效。
+			// 把零长度叶降级为"空复合节点"：发 START/END，由 mark().done() 物化，
+			// 既保住节点身份/nodeId 与一一对应，又不消耗 token（不影响单调性）。
+			if n.Start >= prevLeafEnd && n.End > n.Start {
 				flags |= 1 // flagLeaf
 				prevLeafEnd = n.End
 			}
