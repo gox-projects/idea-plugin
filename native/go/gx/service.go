@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/robertpanvip/gox-core/pkg/compiler"
+	"github.com/robertpanvip/gox-core/pkg/syntax"
 	gxcore "github.com/robertpanvip/gox-core/pkg/gxcore"
 	"remote-psi/runtime-go/semantic"
 	"remote-psi/runtime-go/snapshot"
@@ -372,7 +372,7 @@ func (s *Service) Diagnostics(uri string) ([]DiagnosticOut, error) {
 		if g.Line >= 0 && g.Line < len(lines) {
 			lineText = lines[g.Line]
 		}
-		col := compiler.ByteColToUtf16Col(lineText, g.Col)
+		col := syntax.ByteColToUtf16Col(lineText, g.Col)
 		out = append(out, DiagnosticOut{
 			Line:        g.Line,
 			Utf16Col:    col,
@@ -391,7 +391,7 @@ type FormatOut struct {
 	Changed bool   `json:"changed"`
 }
 
-// Format 格式化 GX 源码全文（与 VSCode LSP / gox fmt CLI 同源的 compiler.Format）。
+// Format 格式化 GX 源码全文（与 VSCode LSP / gox fmt CLI 同源的 syntax.Format）。
 //
 // src 由调用方传入编辑器当前文档全文（而非 open 时的 d.text 快照），
 // 确保格式化基于用户最新编辑内容。空源码原样返回。

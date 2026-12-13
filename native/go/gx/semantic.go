@@ -8,7 +8,7 @@ import (
 )
 
 // BuildSymbols 把 GX 源码构建成 framework 语义表。
-// 语义层复用 gox-core 的 compiler.Bind 词法作用域引擎（经 gxcore.Analyze），
+// 语义层复用 gox-core 的 syntax.Bind 词法作用域引擎（经 gxcore.Analyze），
 // 物化精确边 refToDef/defToRefs——不是按名字的全局扫描。
 //
 // snapshotID/documentVersion 与同批 BuildSnapshotBytes 一致，供消费方丢弃过期结果。

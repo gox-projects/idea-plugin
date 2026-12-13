@@ -24,7 +24,7 @@ import (
 	"unicode/utf8"
 
 	gxcore "github.com/robertpanvip/gox-core/pkg/gxcore"
-	"github.com/robertpanvip/gox-core/pkg/compiler"
+	"github.com/robertpanvip/gox-core/pkg/syntax"
 )
 
 // FlatNode 是扁平 AST 的一条记录（紧凑下标索引，字段来自 gxcore.Node）。
@@ -44,14 +44,14 @@ type FlatNode struct {
 	Declaration  bool   `json:"declaration,omitempty"`
 }
 
-// FlatToken 是独立词法流里的一条 token（来自 compiler.AllTokens，连续覆盖全文）。
+// FlatToken 是独立词法流里的一条 token（来自 syntax.AllTokens，连续覆盖全文）。
 //
 // 与 FlatNode（语义结构）分离：语义叶子不连续覆盖全文，不能当 lexer token——
 // 否则出现区间拉伸/吞并（PoC 已验证）。Tokens[] 作为 lexer 的唯一 token 源，
 // Nodes[] 只负责 START/END 结构，二者按 UTF-16 偏移对齐。
 type FlatToken struct {
 	Index      int    `json:"index"`
-	Kind       int    `json:"kind"`       // compiler.Kind：0=Space 1=Newline 2=Ident ... 10=EOF
+	Kind       int    `json:"kind"`       // syntax.Kind：0=Space 1=Newline 2=Ident ... 10=EOF
 	KindName   string `json:"kindName"`   // "space"/"newline"/"ident"/... 供 Kotlin 兜底
 	StartUtf16 int    `json:"startUtf16"` // UTF-16 code unit 半开区间
 	EndUtf16   int    `json:"endUtf16"`
@@ -89,13 +89,13 @@ func utf16OffAt(src string, byteOff int) int {
 	return units
 }
 
-// flatTokens 从 compiler 词法流产出连续覆盖全文的 FlatToken（跳过 EOF）。
+// flatTokens 从 syntax 词法流产出连续覆盖全文的 FlatToken（跳过 EOF）。
 func flatTokens(src string) []FlatToken {
-	toks := compiler.New(src).AllTokens()
+	toks := syntax.New(src).AllTokens()
 	out := make([]FlatToken, 0, len(toks))
 	idx := 0
 	for _, t := range toks {
-		if t.Kind == compiler.EOF {
+		if t.Kind == syntax.EOF {
 			continue
 		}
 		startByte := t.Pos.Offset
