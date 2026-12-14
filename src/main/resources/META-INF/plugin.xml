@@ -92,4 +92,15 @@
              不依赖 target 元素查找链，是 .gx 原生树 hover 显示 fmt.Sprintf 真实签名的入口。 -->
         <documentation.targetProvider implementation="dev.remotepsi.psi.GxFileDocumentationTargetProvider"/>
     </extensions>
+
+    <actions>
+        <!-- GoX 原生树重命名的独立入口：IDEA 2026.2 标准 Rename 走 RenamerFactory →
+             findTargetElement 前置链，原生树在该链上拿不到 caret 元素导致菜单恒灰；
+             本动作从 editor caret 直接取元素，弹框后调 JNI rename 应用 TextEdit。 -->
+        <action id="io.gox.renameSymbol" class="dev.remotepsi.psi.GxRenameAction"
+                text="Rename Symbol (GoX)" description="Rename a GoX symbol and all its references">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift R"/>
+        </action>
+    </actions>
 </idea-plugin>

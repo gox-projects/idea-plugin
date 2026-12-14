@@ -14,10 +14,16 @@ import org.jetbrains.annotations.Nullable
  */
 class RemoteFindUsagesProvider : FindUsagesProvider {
     override fun canFindUsagesFor(@NotNull element: PsiElement): Boolean {
-        if (RemotePsiContext.of(element) == null) return false
-        val id = RemotePsiContext.typeIdOf(element)
-        return id == RemoteTypeIds.TYPE_FUNCTION || id == RemoteTypeIds.TYPE_PARAM ||
-                id == RemoteTypeIds.TYPE_IDENTIFIER || element.text?.isNotEmpty() == true
+        val text = element.text
+        val ctx = RemotePsiContext.of(element)
+        com.intellij.openapi.diagnostic.Logger.getInstance("io.gox.FindUsagesProbe").info(
+            "canFindUsagesFor: class=${element.javaClass.simpleName} text='$text' " +
+            "lang=${element.containingFile?.language?.id} ctx=${if (ctx == null) "null" else "OK"} " +
+            "nodeId=${RemotePsiContext.snapshotNodeIdOf(element)}")
+        // 只要能拿到语义上下文且是命名/标识符类叶子，就允许查找。
+        if (ctx == null) return false
+        if (text.isNullOrBlank()) return false
+        return true
     }
 
     override fun getHelpId(@NotNull element: PsiElement): @Nullable String? = null

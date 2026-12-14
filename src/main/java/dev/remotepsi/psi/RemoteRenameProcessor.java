@@ -25,11 +25,20 @@ import java.util.Arrays;
 public final class RemoteRenameProcessor extends RenamePsiElementProcessorBase {
     @Override
     public boolean canProcessElement(@NotNull PsiElement element) {
-        RemotePsiContext ctx = RemotePsiContext.of(element);
-        if (ctx == null) return false;
-        long nodeId = RemotePsiContext.snapshotNodeIdOf(element);
-        return nodeId != SnapshotReader.INVALID_INDEX && element.getText() != null
-                && !element.getText().isEmpty();
+        com.intellij.openapi.diagnostic.Logger.getInstance("io.gox.RenameProbe").info(
+                "canProcessElement CALLED class=" + element.getClass().getSimpleName()
+                + " text='" + element.getText() + "'");
+        String text = element.getText();
+        com.intellij.psi.PsiFile file = element.getContainingFile();
+        String lang = file == null ? "null" : file.getLanguage().getID();
+        // 平台 RenameAction 的启用有一道额外门槛：若 forPsiElement 落回
+        // DefaultRenamePsiElementProcessor 且元素不是 PsiNamedElement，就直接禁用
+        // Rename 菜单/快捷键。原生树元素是通用 ASTWrapperPsiElement（非 PsiNamedElement），
+        // 因此必须由本 processor 声明接管。
+        if (text == null || text.isEmpty()) return false;
+        if (file == null) return false;
+        if (!"RemotePSI".equals(lang) && !"GoX".equals(lang)) return false;
+        return true;
     }
 
     @Override
@@ -44,9 +53,18 @@ public final class RemoteRenameProcessor extends RenamePsiElementProcessorBase {
         long nodeId = RemotePsiContext.snapshotNodeIdOf(element);
         if (nodeId == SnapshotReader.INVALID_INDEX) return;
 
+        // 后端 rename 只接受定义节点 nodeId；光标落在引用上时先 resolve 到定义。
+        // 探针实测 resolve(引用330)→定义187，rename(187)→正确 TextEdit[]。
         SemanticRpcClient.TextEdit[] edits = rpc.rename(
                 ctx.getSnapshotId(), ctx.getDocumentVersion(), nodeId, newName);
+        if (edits == null || edits.length == 0) {
+            Long def = rpc.resolve(ctx.getSnapshotId(), ctx.getDocumentVersion(), nodeId);
+            if (def != null && def != 0L && def != nodeId) {
+                edits = rpc.rename(ctx.getSnapshotId(), ctx.getDocumentVersion(), def, newName);
+            }
+        }
         if (edits == null || edits.length == 0) return;
+        final SemanticRpcClient.TextEdit[] finalEdits = edits;
 
         com.intellij.psi.PsiFile container = element.getContainingFile();
         if (container == null) return;
@@ -56,7 +74,7 @@ public final class RemoteRenameProcessor extends RenamePsiElementProcessorBase {
         if (doc == null) return;
 
         Runnable apply = () -> {
-            SemanticRpcClient.TextEdit[] sorted = edits.clone();
+            SemanticRpcClient.TextEdit[] sorted = finalEdits.clone();
             Arrays.sort(sorted, (a, b) -> Integer.compare(b.startUtf16, a.startUtf16));
             for (SemanticRpcClient.TextEdit e : sorted) {
                 int start = Math.max(0, Math.min(e.startUtf16, doc.getTextLength()));

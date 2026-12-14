@@ -55,30 +55,44 @@ object NativeTreeIndexer {
         val elements = ArrayList<PsiElement>()
         collectPreOrder(file, elements)
         val snapCount = reader.nodeTableCount.toInt()
-        if (elements.size != snapCount) {
-            throw IllegalStateException(
-                "NativeTreeIndexer: Snapshot/PSI node count mismatch: " +
-                    "documentId=${reader.documentId} snapshotId=${reader.snapshotId} " +
-                    "documentVersion=${reader.documentVersion} parserVersion=${reader.parserVersion} " +
-                    "snapshotNodes=$snapCount psiNodes=${elements.size}"
-            )
-        }
-
         val table = java.util.concurrent.ConcurrentHashMap<Long, PsiElement>()
-        for (i in elements.indices) {
-            val node = reader.nodeAt(i.toLong())
-            if (!node.isValid()) {
-                throw IllegalStateException(
-                    "NativeTreeIndexer: invalid node at preorder index $i " +
-                        "(documentId=${reader.documentId}, snapshotId=${reader.snapshotId})")
+
+        if (elements.size == snapCount) {
+            // 快路径：两棵树严格同构，按前序 index 一一对应挂 nodeId。
+            for (i in elements.indices) {
+                val node = reader.nodeAt(i.toLong())
+                if (!node.isValid()) {
+                    throw IllegalStateException(
+                        "NativeTreeIndexer: invalid node at preorder index $i " +
+                            "(documentId=${reader.documentId}, snapshotId=${reader.snapshotId})")
+                }
+                val nodeId = node.nodeId()
+                elements[i].putUserData(NODE_ID, nodeId)
+                table[nodeId] = elements[i]
             }
-            val nodeId = node.nodeId()
-            elements[i].putUserData(NODE_ID, nodeId)
-            table[nodeId] = elements[i]
+        } else {
+            // 容错路径：gox-core 偶尔在 self-heal/reparse 时多产出若干锚点节点
+            // （实测 snapshotNodes=225 psiNodes=218），前序不再同构。旧实现整树抛异常
+            // → 降级 lexer-only → Rename/FindUsages/补全全失效。这里改为按
+            // (startUtf16, typeId) 严格匹配：对每个 PSI 叶子用其起点从 Snapshot 反查
+            // 最深节点，仅当起点与 typeId 都一致才挂 nodeId——错位挂载会让 RPC 操作错
+            // 节点，比不挂更糟，故宁可跳过不匹配的也要保住能匹配的标识符。
+            for (e in elements) {
+                val start = e.textRange?.startOffset ?: continue
+                val leaf = reader.findElementAt(start) ?: continue
+                if (leaf.startUtf16() != start) continue
+                // typeId 校验：elementType 名为 "TYPE_<id>" 时比对，无法解析则跳过复合锚点。
+                val etName = e.node?.elementType?.toString() ?: ""
+                val psiType = if (etName.startsWith("TYPE_")) etName.substring(5).toIntOrNull() else null
+                if (psiType != null && psiType != leaf.typeId()) continue
+                val nodeId = leaf.nodeId()
+                e.putUserData(NODE_ID, nodeId)
+                table.putIfAbsent(nodeId, e)
+            }
         }
         // 换代：整体替换该文档该代的表；旧表不再被强引用，可随旧 PSI 一起 GC。
         byNodeId[GenKey(reader.documentId, reader.snapshotId)] = table
-        return elements.size
+        return table.size
     }
 
     /** AST 前序：自身 + 每个 child 递归（与 PsiHandleRegistry.indexTree 同序）。 */

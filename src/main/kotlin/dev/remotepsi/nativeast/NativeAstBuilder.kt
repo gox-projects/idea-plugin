@@ -118,7 +118,7 @@ private class RemoteAstParserDefinition : ParserDefinition {
         RemoteAstPsiFile(viewProvider)
 
     override fun createElement(@NotNull node: ASTNode): PsiElement =
-        com.intellij.extapi.psi.ASTWrapperPsiElement(node)
+        RemoteAstNamedElement(node)
 
     override fun spaceExistanceTypeBetweenTokens(l: ASTNode?, r: ASTNode?): ParserDefinition.SpaceRequirements =
         ParserDefinition.SpaceRequirements.MAY

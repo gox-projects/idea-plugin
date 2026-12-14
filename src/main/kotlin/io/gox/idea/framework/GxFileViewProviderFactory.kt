@@ -52,6 +52,12 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
         val source = try {
             VfsUtilCore.loadText(file)
         } catch (t: Throwable) {
+            // IDEA 契约（与下方主 catch 一致）：控制流异常（CannotReadException /
+            // ProcessCanceledException 等）绝不能 catch 后记日志再降级——平台在 validity
+            // check / 重新animating provider 时会用这类异常表达"此刻不该读"，吞掉它并
+            // decline 会把健康原生树永久降级为 lexer-only，导致 RemotePsiContext 缺失、
+            // Rename/FindUsages/补全全部失效。必须原样抛回平台。
+            if (t is ControlFlowException) throw t
             LOG.warn("load .gx source failed: ${file.path}", t)
             return decline(manager, file, eventSystemEnabled)
         }
@@ -68,9 +74,10 @@ class GxFileViewProviderFactory : FileViewProviderFactory {
                 manager.project, documentId, reader, ByidTreeService.getInstance(), file.name,
                 file, rpc,
             )
-            NativeTreeIndexer.attach(built.psiFile, reader)
+            val attached = NativeTreeIndexer.attach(built.psiFile, reader)
             RemotePsiContext.attach(built.psiFile, RemotePsiContext(reader, rpc, documentId))
             RemotePsiBridge.get(manager.project).bind(file, reader, rpc)
+            LOG.info("native GX PSI built OK: ${file.path} nodes=$attached lang=${built.psiFile.language.id}")
 
             // 【编辑实时语义】gx.Service 的 docState 只在首次 open 时写入；不挂这个钩子，
             // 键盘编辑后 PSI 文本跟 Document 走（§19 已修），但补全/诊断/hover/跳转仍查

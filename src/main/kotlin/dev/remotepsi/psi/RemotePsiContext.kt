@@ -42,17 +42,47 @@ class RemotePsiContext(
                 e = e.parent
             }
             val file = element.containingFile ?: return null
-            return file.getUserData(KEY)
+            file.getUserData(KEY)?.let { return it }
+            // 兜底：元素可能来自平台生成的副本 PSI（parent 链上的 PsiFile 不是建树入口挂
+            // KEY 的那一个）。此时经 VirtualFile → RemotePsiBridge 绑定拿到同一份
+            // (reader, rpc)，重建等价上下文。补全/跳转走 offset 不受影响，但
+            // Rename/FindUsages 依赖此处拿到上下文，缺它即整项失效。
+            return ofFile(file)
         }
 
-        /** 从 PsiFile 取上下文。 */
+        /** 从 PsiFile 取上下文：先查 userData，再回退到 VFS 绑定。 */
         @JvmStatic
-        fun ofFile(file: PsiFile?): RemotePsiContext? = file?.getUserData(KEY)
+        fun ofFile(file: PsiFile?): RemotePsiContext? {
+            if (file == null) return null
+            file.getUserData(KEY)?.let { return it }
+            val vf = file.virtualFile ?: return null
+            val binding = try {
+                RemotePsiBridge.get(file.project).binding(vf)
+            } catch (t: Throwable) { null } ?: return null
+            val ctx = RemotePsiContext(binding.reader(), binding.rpc(), binding.reader().documentId)
+            file.putUserData(KEY, ctx) // 缓存，避免每次重建
+            return ctx
+        }
 
-        /** 取元素对应的 Snapshot nodeId（供语义 RPC：resolve/rename/findUsages）。 */
+        /**
+         * 取元素对应的 Snapshot nodeId（供语义 RPC：resolve/rename/findUsages）。
+         *
+         * 主路径是建树时 [dev.remotepsi.nativeast.NativeTreeIndexer] 前序挂载的 userData。
+         * 但该挂载依赖 Snapshot/PSI 节点数严格相等，编辑触发 self-heal 时偶发失配会让整树
+         * 放弃挂载（见 issue: snapshotNodes=225 psiNodes=218）。兜底按元素起点 offset 从
+         * Snapshot 的叶子索引反查 nodeId——实测该 nodeId 与 gx-core 语义层 nodeId 同一套
+         * （distance 定义=187、引用=330、point=70），可直接喂给 findUsages/rename/resolve。
+         */
         @JvmStatic
-        fun snapshotNodeIdOf(element: PsiElement?): Long =
-            dev.remotepsi.nativeast.NativeTreeIndexer.nodeIdOf(element)
+        fun snapshotNodeIdOf(element: PsiElement?): Long {
+            val direct = dev.remotepsi.nativeast.NativeTreeIndexer.nodeIdOf(element)
+            if (direct != dev.remotepsi.reader.SnapshotReader.INVALID_INDEX) return direct
+            if (element == null) return dev.remotepsi.reader.SnapshotReader.INVALID_INDEX
+            val ctx = of(element) ?: return dev.remotepsi.reader.SnapshotReader.INVALID_INDEX
+            val start = element.textRange?.startOffset ?: return dev.remotepsi.reader.SnapshotReader.INVALID_INDEX
+            val node = ctx.reader.findElementAt(start) ?: return dev.remotepsi.reader.SnapshotReader.INVALID_INDEX
+            return node.nodeId()
+        }
 
         /**
          * 取元素的协议 typeId（原生树 elementType 名为 "TYPE_<id>"）。
