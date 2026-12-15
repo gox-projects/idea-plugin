@@ -63,6 +63,18 @@ echo "build.sh: JNI headers = $JNI_SRC/include (+ $MD_DIR), GOOS=$GOOS_T"
 cd "$GO_DIR"
 GOENV=(env -u GOROOT GOTOOLCHAIN=auto)
 
+# MSYS2/Cygwin bash 下 setup-go 设的 GOPATH/GOMODCACHE 常未透传到 exec 链，
+# go get 会报 "neither GOMODCACHE nor GOPATH is set"。此处兜底：若 GOMODCACHE
+# 未设，用 HOME 推导并（MSYS2 下）转成 Windows 路径喂给原生 go.exe。
+if [ -z "${GOMODCACHE:-}" ] && [ -z "${GOPATH:-}" ]; then
+  MODCACHE="$HOME/go/pkg/mod"
+  if command -v cygpath >/dev/null 2>&1; then
+    MODCACHE="$(cygpath -w "$MODCACHE")"
+  fi
+  GOENV+=(GOMODCACHE="$MODCACHE" GOPATH="$(dirname "$(dirname "$MODCACHE")")")
+  echo "build.sh: GOMODCACHE fallback = $MODCACHE"
+fi
+
 # 每次编译拉最新 gox-core：把 require 解析到远端 main 的最新提交。
 echo "build.sh: syncing gox-core to latest main ..."
 "${GOENV[@]}" go get github.com/robertpanvip/gox-core@main

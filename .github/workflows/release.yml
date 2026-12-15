@@ -71,6 +71,7 @@ jobs:
           echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
           echo "GOX_BASH=C:/msys64/usr/bin/bash.exe" >> "$GITHUB_ENV"
           echo "CC=C:/msys64/mingw64/bin/gcc.exe" >> "$GITHUB_ENV"
+          # GOMODCACHE 由 build.sh 内部兜底设置（见 build.sh GOENV），此处无需再设。
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -109,19 +110,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t ZIPS < <(find build/distributions -maxdepth 1 -name '*.zip' -type f)
-          if [ "${#ZIPS[@]}" -ne 1 ]; then
-            echo "期望 1 个 zip 产物，实际 ${#ZIPS[@]} 个:" >&2
-            printf '  %s\n' "${ZIPS[@]}" >&2 || true; exit 1
+          # 不用 mapfile：macOS 自带 bash 3.2 没有它。用 find 计数 + 取唯一文件。
+          COUNT=$(find build/distributions -maxdepth 1 -name '*.zip' -type f | wc -l | tr -d ' ')
+          if [ "$COUNT" -ne 1 ]; then
+            echo "期望 1 个 zip 产物，实际 $COUNT 个:" >&2
+            find build/distributions -maxdepth 1 -name '*.zip' -type f >&2 || true; exit 1
           fi
-          SRC="${ZIPS[0]}"
+          SRC=$(find build/distributions -maxdepth 1 -name '*.zip' -type f | head -1)
           DST="build/distributions/gox-idea-plugin-${VERSION}-${PLAT}-${ARCH}.zip"
           if [ "$SRC" != "$DST" ]; then mv "$SRC" "$DST"; fi
-          # 校验 zip 完整且含 lib/（插件 jar 所在）与本平台原生库。
+          # 校验 zip 完整且含 lib/（插件 jar 所在）。
           unzip -t "$DST" > /dev/null
           unzip -l "$DST" | grep -q '/lib/' || { echo "产物缺少 lib/ 目录" >&2; exit 1; }
-          unzip -l "$DST" | grep -q "native/${PLAT}-${ARCH}/libgoxnative" || {
-            echo "产物缺少本平台原生库 native/${PLAT}-${ARCH}/libgoxnative" >&2; exit 1; }
+          # 原生库打包在 lib/*.jar 内部（GxNativeBridge 从 classpath /native/<os>-<arch>/ 加载），
+          # 需进 jar 里查；解出主 jar 用 unzip -l 看其内含的本平台库。
+          JAR=$(unzip -Z1 "$DST" | grep -E '^lib/.*\.jar$' | grep -v instrumented | head -1)
+          [ -n "$JAR" ] || { echo "产物 lib/ 下未找到插件 jar" >&2; exit 1; }
+          unzip -p "$DST" "$JAR" > /tmp/plugin-main.jar
+          unzip -l /tmp/plugin-main.jar | grep -q "native/${PLAT}-${ARCH}/libgoxnative" || {
+            echo "jar 内缺少本平台原生库 native/${PLAT}-${ARCH}/libgoxnative" >&2; exit 1; }
           echo "产物校验通过: $(basename "$DST") ($(du -h "$DST" | cut -f1))"
           echo "zip=$DST" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$DST")" >> "$GITHUB_OUTPUT"
