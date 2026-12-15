@@ -89,7 +89,9 @@ val nativeRel = "native/${nativeOs()}-${nativeArch()}/libgoxnative.${nativeExt()
 
 val buildNative = tasks.register<Exec>("buildNative") {
     workingDir = layout.projectDirectory.dir("native").asFile
-    commandLine("bash", "build.sh", generatedNative.get().asFile.path + "/$nativeRel")
+    // Windows 上 gradle spawn 的 "bash" 可能解析到 WSL 的 bash.exe（未装发行版会失败），
+    // 用 GOX_BASH 显式指向 MSYS2 的 bash；linux/mac 走默认 bash。
+    commandLine(System.getenv("GOX_BASH") ?: "bash", "build.sh", generatedNative.get().asFile.path + "/$nativeRel")
     doFirst { generatedNative.get().asFile.resolve("native/${nativeOs()}-${nativeArch()}").mkdirs() }
     inputs.dir(layout.projectDirectory.dir("native/go"))
     outputs.dir(generatedNative)
@@ -109,8 +111,13 @@ tasks.test {
     systemProperty("java.awt.headless", "true")
     // 原生 PSI 平台测试需要 .so 绝对路径；由命令行 -Dgx.poc.native.so=... 透传给测试 JVM。
     // 未指定时不设置，避免影响不依赖 JNI 的其余测试。
-    System.getProperty("gx.poc.native.so")?.let {
-        systemProperty("gx.poc.native.so", it)
+    val pocSo = System.getProperty("gx.poc.native.so")
+    if (pocSo != null) {
+        systemProperty("gx.poc.native.so", pocSo)
+    } else {
+        // GxNativePsiPocTest 需要命令行传入可加载的 .so 绝对路径（本地 PoC 验收用）。
+        // CI 打包时不传该参数，跳过此测试，避免它阻塞出包；其余测试照常运行。
+        exclude("**/GxNativePsiPocTest.class")
     }
 }
 

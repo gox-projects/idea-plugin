@@ -30,6 +30,11 @@ if [ -z "$JNI_SRC" ]; then
   echo "build.sh: 找不到 JDK 的 jni.h，请设置 JAVA_HOME" >&2
   exit 1
 fi
+# MSYS2/MINGW bash 下 JAVA_HOME 是 Windows 反斜杠路径（C:\...），cp/glob 不认，
+# 用 cygpath 转成 /c/... POSIX 路径；linux/mac 无需转换。
+if command -v cygpath >/dev/null 2>&1; then
+  JNI_SRC="$(cygpath -u "$JNI_SRC")"
+fi
 
 # jni.h 依赖平台特定的 jni_md.h（include/linux|darwin|win32）。把通用头与
 # 目标平台头拷到本地两个固定目录，bridge_jni.go 只需 -I include -I platform，

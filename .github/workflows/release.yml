@@ -62,10 +62,15 @@ jobs:
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc
-      - name: 配置 Windows gcc 到 PATH
+      - name: 配置 Windows CGO 环境
         if: runner.os == 'Windows'
         shell: bash
-        run: echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
+        run: |
+          # gcc 给 cgo 用；GOX_BASH 让 build.gradle 的 buildNative 用 MSYS2 bash
+          # 而非 WSL 的 bash.exe（后者未装发行版会直接失败）。
+          echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
+          echo "GOX_BASH=C:/msys64/usr/bin/bash.exe" >> "$GITHUB_ENV"
+          echo "CC=C:/msys64/mingw64/bin/gcc.exe" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
 
