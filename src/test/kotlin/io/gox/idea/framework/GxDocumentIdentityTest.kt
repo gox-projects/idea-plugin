@@ -39,6 +39,7 @@ class GxDocumentIdentityTest {
         val snapId = GxDocumentIdentity.snapshotId(docId)
         assertEquals(docId, snapId)
         val path = GxDocumentIdentity.snapshotPath("/tmp/gx-out", snapId).toString()
-        assertTrue("path=$path", path.endsWith("/snapshot-$snapId.bin"))
+        // 跨平台：Windows 上 Paths.toString() 用反斜杠，不能写死正斜杠。
+        assertTrue("path=$path", path.endsWith("${java.io.File.separator}snapshot-$snapId.bin"))
     }
 }
