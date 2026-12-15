@@ -9,7 +9,7 @@
 package main
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../.jni/include -I${SRCDIR}/../../.jni/include/linux
+#cgo CFLAGS: -I${SRCDIR}/../../.jni/include -I${SRCDIR}/../../.jni/platform
 #include <stdlib.h>
 #include <jni.h>
 

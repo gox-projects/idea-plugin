@@ -1,11 +1,11 @@
 name: Release GoX IntelliJ Plugin
 
-# 打 v* tag 时构建并发布 IntelliJ 插件到 GitHub Release，供 README 的
-# “Install Plugin from Disk” 使用；也支持手动触发（不带 tag 时用源码版本）。
+# 打 v* tag 时，在 linux/mac/win 三个 runner 上分别编译原生库与插件，
+# 每个平台产出一个独立的 zip（含该平台 JNI 库），全部上传到同一个 Release。
+# plugin.xml / jar 本体跨平台通用，差异只在 native/<os>-<arch>/libgoxnative.<ext>。
 #
-# 版本来源：build.gradle.kts 支持 -PreleaseVersion 覆盖，CI 从 tag 去掉 v 前缀注入，
-# 保证产物版本与 tag 一致，无需每次发版改源码。
-# 产物：build/distributions/gox-idea-plugin-<version>.zip（Gradle IntelliJ Platform 约定）。
+# 版本来源：build.gradle.kts 支持 -PreleaseVersion 覆盖，CI 从 tag 去掉 v 前缀注入。
+# 依赖策略：每次编译前 native/build.sh 会 go get gox-core@main，产物总带最新 core。
 
 on:
   push:
@@ -22,19 +22,51 @@ permissions:
   contents: write
 
 jobs:
+  # ---- 阶段一：三平台并行构建，各出一个 zip ----
   build:
-    name: build & test
-    runs-on: ubuntu-latest
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            plat: linux
+            arch: x86_64
+          - os: macos-latest
+            plat: mac
+            arch: arm64
+          - os: windows-latest
+            plat: win
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      # 目标 IDE 2025.1 用 Java 21 工具链编译；与 build.gradle.kts 的 jvmToolchain(21) 一致。
+      # 平台 2026.2 的 jar 由 Java 25 编译（class 69），工具链必须 JDK 25，
+      # 且 JNI 头（jni.h / jni_md.h）也由它提供。
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
-      # 缓存 Gradle 依赖与构建产物，加速后续发版。
+      # Go 1.27.4：build.sh 用 GOTOOLCHAIN=auto 自动对齐 go.mod 的 toolchain。
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: native/go/go.sum
+
+      # Windows 上 CGO 需要 gcc（mingw-w64）编译 c-shared 库。
+      - name: 安装 Windows CGO 工具链
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: 配置 Windows gcc 到 PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: 计算发布版本
@@ -47,69 +79,55 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             V="${{ inputs.version }}"
           else
-            # 手动触发且未指定：从 build.gradle.kts 读取默认版本
             V="$(grep -oE 'defaultVersion *= *"[^"]+"' build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
             V="${V:-0.1.0}"
           fi
-          # 校验纯数字点分版本，防止注入非法字符进产物名
           if ! [[ "$V" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
-            echo "非法版本号: $V" >&2
-            exit 1
+            echo "非法版本号: $V" >&2; exit 1
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "发布版本: $V"
 
       - name: 跑测试
-        run: ./gradlew test -PreleaseVersion=${{ steps.ver.outputs.version }}
+        shell: bash
+        run: ./gradlew test -PreleaseVersion=${{ steps.ver.outputs.version }} --console=plain
 
-      - name: 构建插件
-        run: ./gradlew buildPlugin -PreleaseVersion=${{ steps.ver.outputs.version }}
+      - name: 构建插件（含本平台原生库）
+        shell: bash
+        run: ./gradlew buildPlugin -PreleaseVersion=${{ steps.ver.outputs.version }} --console=plain
 
       - name: 校验并规范化产物名
         env:
           VERSION: ${{ steps.ver.outputs.version }}
+          PLAT: ${{ matrix.plat }}
+          ARCH: ${{ matrix.arch }}
         shell: bash
         run: |
           set -euo pipefail
-          # Gradle IntelliJ Platform 插件的归档名可能带 IDE 版本后缀，
-          # 这里找到唯一 zip 并统一重命名为 gox-idea-plugin-<version>.zip。
           mapfile -t ZIPS < <(find build/distributions -maxdepth 1 -name '*.zip' -type f)
           if [ "${#ZIPS[@]}" -ne 1 ]; then
             echo "期望 1 个 zip 产物，实际 ${#ZIPS[@]} 个:" >&2
-            printf '  %s\n' "${ZIPS[@]}" >&2 || true
-            exit 1
+            printf '  %s\n' "${ZIPS[@]}" >&2 || true; exit 1
           fi
           SRC="${ZIPS[0]}"
-          DST="build/distributions/gox-idea-plugin-${VERSION}.zip"
-          if [ "$SRC" != "$DST" ]; then
-            mv "$SRC" "$DST"
-            echo "重命名产物: $(basename "$SRC") -> $(basename "$DST")"
-          fi
-          # 基本完整性检查：zip 可打开且含 lib/ 目录（插件 jar 所在）
+          DST="build/distributions/gox-idea-plugin-${VERSION}-${PLAT}-${ARCH}.zip"
+          if [ "$SRC" != "$DST" ]; then mv "$SRC" "$DST"; fi
+          # 校验 zip 完整且含 lib/（插件 jar 所在）与本平台原生库。
           unzip -t "$DST" > /dev/null
-          unzip -l "$DST" | grep -q '/lib/' || {
-            echo "产物缺少 lib/ 目录，疑似构建异常" >&2; exit 1
-          }
-          echo "产物校验通过: $DST ($(du -h "$DST" | cut -f1))"
-          ls -lh build/distributions/
-
-      - name: 生成校验和
-        env:
-          VERSION: ${{ steps.ver.outputs.version }}
-        shell: bash
-        run: |
-          cd build/distributions
-          sha256sum "gox-idea-plugin-${VERSION}.zip" > checksums.txt
-          cat checksums.txt
+          unzip -l "$DST" | grep -q '/lib/' || { echo "产物缺少 lib/ 目录" >&2; exit 1; }
+          unzip -l "$DST" | grep -q "native/${PLAT}-${ARCH}/libgoxnative" || {
+            echo "产物缺少本平台原生库 native/${PLAT}-${ARCH}/libgoxnative" >&2; exit 1; }
+          echo "产物校验通过: $(basename "$DST") ($(du -h "$DST" | cut -f1))"
+          echo "zip=$DST" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$DST")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gox-idea-plugin-${{ steps.ver.outputs.version }}
-          path: |
-            build/distributions/gox-idea-plugin-*.zip
-            build/distributions/checksums.txt
+          name: plugin-${{ matrix.plat }}-${{ matrix.arch }}
+          path: build/distributions/gox-idea-plugin-*.zip
           if-no-files-found: error
 
+  # ---- 阶段二：汇总三平台 zip + 校验和，发布到同一个 Release ----
   release:
     name: publish release
     needs: build
@@ -120,24 +138,27 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: 发布到 GitHub Release
+      - name: 生成校验和并发布
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           cd dist
-          ZIP="$(ls gox-idea-plugin-*.zip | head -1)"
-          VERSION="${ZIP#gox-idea-plugin-}"
-          VERSION="${VERSION%.zip}"
-          TAG="v${VERSION}"
-          # tag 触发时 release 已随 tag 存在；手动触发时创建 tag 对应的 release
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP" checksums.txt --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" "$ZIP" checksums.txt \
-              --title "$TAG" \
-              --generate-notes \
-              --repo "$GITHUB_REPOSITORY"
+          ZIPS=(gox-idea-plugin-*.zip)
+          if [ "${#ZIPS[@]}" -ne 3 ]; then
+            echo "期望 3 个平台 zip，实际 ${#ZIPS[@]} 个:" >&2
+            printf '  %s\n' "${ZIPS[@]}" >&2 || true; exit 1
           fi
-          echo "已发布: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          VERSION="${ZIPS[0]#gox-idea-plugin-}"
+          VERSION="${VERSION%%-*}"
+          TAG="v${VERSION}"
+          sha256sum "${ZIPS[@]}" > checksums.txt
+          cat checksums.txt
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ZIPS[@]}" checksums.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "${ZIPS[@]}" checksums.txt \
+              --title "$TAG" --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "已发布 3 个平台包: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"

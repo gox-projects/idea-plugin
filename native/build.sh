@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# 编译 gox-core 语义层为 c-shared .so（JNI 进程内集成用）。
+# 编译 gox-core 语义层为 c-shared 库（JNI 进程内集成用）。
 #
 # 产物：由第一个参数指定输出路径，默认 native/libgoxnative.so。
 # 要求：Go 1.27.4 工具链（go.mod toolchain 指定）、CGO_ENABLED=1、gcc、JDK（提供 jni.h）。
+#
+# 依赖策略：每次编译前强制把 gox-core 同步到远端 main 最新提交（go get @main），
+# 保证产物总是带最新的 core 语义。代价：go.mod/go.sum 会被更新到实际拉取的版本，
+# 本地构建后工作区可能变脏——这是"每次最新"的预期结果，CI 中是临时 checkout 无影响。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GO_DIR="$HERE/go"
 OUT="${1:-$HERE/libgoxnative.so}"
 
-# --- 定位 JDK 并准备稳定的 JNI include 路径（bridge_jni.go 用相对 ${SRCDIR}/../../.jni）---
+# --- 定位 JDK 并准备 JNI include（bridge_jni.go 用相对 ${SRCDIR}/../../.jni）---
 JNI_SRC=""
 if [ -n "${JAVA_HOME:-}" ] && [ -f "$JAVA_HOME/include/jni.h" ]; then
   JNI_SRC="$JAVA_HOME"
@@ -26,15 +30,39 @@ if [ -z "$JNI_SRC" ]; then
   echo "build.sh: 找不到 JDK 的 jni.h，请设置 JAVA_HOME" >&2
   exit 1
 fi
+
+# jni.h 依赖平台特定的 jni_md.h（include/linux|darwin|win32）。把通用头与
+# 目标平台头拷到本地两个固定目录，bridge_jni.go 只需 -I include -I platform，
+# 同一份源码即可在 linux/mac/win 三平台编译。
+# 用 cp 而非 ln -s：Windows runner 上创建符号链接常需管理员权限，拷贝最稳。
+GOOS_T="$(cd "$GO_DIR" && env -u GOROOT GOTOOLCHAIN=auto go env GOOS)"
+case "$GOOS_T" in
+  windows) MD_DIR=win32 ;;
+  darwin)  MD_DIR=darwin ;;
+  *)       MD_DIR=linux ;;
+esac
+if [ ! -d "$JNI_SRC/include/$MD_DIR" ]; then
+  echo "build.sh: JDK 缺少 $JNI_SRC/include/$MD_DIR（目标 GOOS=$GOOS_T）" >&2
+  exit 1
+fi
 rm -rf "$GO_DIR/.jni"
-mkdir -p "$GO_DIR/.jni"
-ln -s "$JNI_SRC/include" "$GO_DIR/.jni/include"
-echo "build.sh: JNI include = $JNI_SRC/include"
+mkdir -p "$GO_DIR/.jni/include" "$GO_DIR/.jni/platform"
+cp "$JNI_SRC/include"/*.h "$GO_DIR/.jni/include/"
+cp "$JNI_SRC/include/$MD_DIR"/*.h "$GO_DIR/.jni/platform/"
+echo "build.sh: JNI headers = $JNI_SRC/include (+ $MD_DIR), GOOS=$GOOS_T"
 
 # Go 1.27.4：GOTOOLCHAIN=auto 让 go 自动拉取；env -u GOROOT 避免宿主 GOROOT
 # 覆盖工具链自带 GOROOT（std 类型图 / runtime.GOROOT 依赖它）。
+# 不显式设 GOSUMDB：继承调用环境（CI 默认 sum.golang.org 开启校验；本地若设 off
+# 则沿用，避免 toolchain 模块校验策略冲突）。
 cd "$GO_DIR"
-env -u GOROOT GOTOOLCHAIN=auto GOSUMDB=sum.golang.org CGO_ENABLED=1 \
+GOENV=(env -u GOROOT GOTOOLCHAIN=auto)
+
+# 每次编译拉最新 gox-core：把 require 解析到远端 main 的最新提交。
+echo "build.sh: syncing gox-core to latest main ..."
+"${GOENV[@]}" go get github.com/robertpanvip/gox-core@main
+
+"${GOENV[@]}" CGO_ENABLED=1 \
     go build -buildmode=c-shared -o "$OUT" ./cmd/goxnative
 
 echo "built: $OUT"
