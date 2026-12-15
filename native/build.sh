@@ -74,6 +74,15 @@ if [ -z "${GOMODCACHE:-}" ] && [ -z "${GOPATH:-}" ]; then
   GOENV+=(GOMODCACHE="$MODCACHE" GOPATH="$(dirname "$(dirname "$MODCACHE")")")
   echo "build.sh: GOMODCACHE fallback = $MODCACHE"
 fi
+# MSYS2 下 %LocalAppData% 未定义，go 无法确定 build cache 目录；显式给 GOCACHE。
+if [ -z "${GOCACHE:-}" ]; then
+  GOCACHE_DIR="$HOME/.cache/go-build"
+  if command -v cygpath >/dev/null 2>&1; then
+    GOCACHE_DIR="$(cygpath -w "$GOCACHE_DIR")"
+  fi
+  GOENV+=("GOCACHE=$GOCACHE_DIR")
+  echo "build.sh: GOCACHE fallback = $GOCACHE_DIR"
+fi
 
 # 每次编译拉最新 gox-core：把 require 解析到远端 main 的最新提交。
 echo "build.sh: syncing gox-core to latest main ..."
