@@ -1,0 +1,3 @@
+package ui
+
+func view() any { return <div><p>hi</p><span>there</span></div> }

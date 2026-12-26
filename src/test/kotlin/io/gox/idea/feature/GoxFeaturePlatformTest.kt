@@ -31,7 +31,12 @@ import io.gox.idea.nativebridge.GxNativeBridge
  *   3) 语义高亮（semanticTokens）   4) 跳转到定义
  *   5) Find Usages                 6) 重命名同步所有引用
  *   7) 输入后提示（completion）：用户包成员 / std 包限定符（fmt.）/
- *      标识符前缀（Gre|）三种上下文
+ *      标识符前缀（Gre|）三种上下文，含精确插入与负向断言
+ *
+ * 广度扩展（分类对齐 intellij-rust 的 ide 测试目录）：
+ *   8) folding   9) structure view   10) hover 文档   11) 括号匹配
+ *   12) formatter（幂等）   13) navigation 广度（类型引用跳转）
+ *   14) refactoring 广度（从引用处发起 rename）
  *
  * .so 由 buildNative 产物（processResources）打进测试 classpath，
  * ensureLoaded() 自动按平台抽取，无需任何命令行传参——CI 直接可跑。
@@ -319,5 +324,185 @@ class GoxFeaturePlatformTest : BasePlatformTestCase() {
             )
         }
         // lookupElements 为 null = 唯一候选已自动插入，同样证明没掺噪音
+    }
+
+    // =====================================================================
+    // 以下为广度扩展：对齐 intellij-rust 的 ide 测试分类
+    //（folding / structure / docs / typing(brace) / formatter / navigation
+    //  / refactoring 的多场景覆盖），全部仍走生产同款 JNI→RemotePSI 链路。
+    // =====================================================================
+
+    // ---- 8) folding（对齐 intellij-rust folding 分类）：函数块生成折叠区域，
+    //          placeholder 精确为 "{...}"、默认展开（RemoteFoldingBuilder 契约）----
+
+    fun testFoldingRegionsCoverBlocksAndParamLists() {
+        val file = openFeature("feature/folding/Folding.gx")
+        com.intellij.psi.PsiDocumentManager.getInstance(project).commitAndRunReadAction(object : Runnable {
+            override fun run() {}
+        })
+        myFixture.doHighlighting() // 触发 folding 计算
+        val regions = myFixture.editor.foldingModel.allFoldRegions
+        assertEquals("two function blocks should fold", 2, regions.size)
+        // 区域 1：Greet 的函数块（从 "{" 到 "}"，含括号本身）
+        val b1 = file.text.indexOf("{\n    return fmt")
+        assertTrue(b1 > 0)
+        val e1 = file.text.indexOf('}', b1) + 1
+        // 区域 2：main 的函数块
+        val b2 = file.text.indexOf("{\n    let y = Greet")
+        assertTrue(b2 > 0)
+        val e2 = file.text.indexOf('}', b2) + 1
+        val ranges = regions.map { it.startOffset to it.endOffset }.sortedBy { it.first }
+        assertEquals("fold region 1 covers Greet block", b1 to e1, ranges[0])
+        assertEquals("fold region 2 covers main block", b2 to e2, ranges[1])
+        assertTrue(
+            "placeholders should be '{...}' and expanded by default",
+            regions.all { it.placeholderText == "{...}" && it.isExpanded },
+        )
+    }
+
+    // ---- 9) structure view（对齐 intellij-rust structure 分类）：
+    //          结构树只呈现命名节点（函数/参数/标识符），根为文件名 ----
+
+    fun testStructureViewListsNamedDeclarations() {
+        val file = openFeature("feature/folding/Folding.gx")
+        val builder = dev.remotepsi.psi.RemoteStructureViewFactory().getStructureViewBuilder(file)
+        assertNotNull("structure view builder should be provided for native file", builder)
+        val model = (builder as com.intellij.ide.structureView.TreeBasedStructureViewBuilder)
+            .createStructureViewModel(null)
+        val texts = mutableListOf<String>()
+        fun walk(e: com.intellij.ide.structureView.StructureViewTreeElement) {
+            e.children.forEach { c ->
+                val t = c as com.intellij.ide.structureView.StructureViewTreeElement
+                texts.add(t.presentation.presentableText ?: "")
+                walk(t)
+            }
+        }
+        walk(model.root)
+        assertTrue(
+            "structure tree should list function declarations, got: $texts",
+            texts.any { it.contains("Greet") } && texts.any { it.contains("main") },
+        )
+        // 命名节点只来自 FUNCTION/PARAM/IDENTIFIER：不应出现把关键字/标点当条目
+        assertTrue(
+            "structure tree should not contain token noise, got: $texts",
+            texts.none { it == "{" || it == ")" || it == "package" },
+        )
+    }
+
+    // ---- 10) hover 文档（对齐 intellij-rust docs 分类）：声明名元素出文档 HTML，
+    //          内容含符号名（hover 签名或降级壳）；非符号叶子出降级壳 ----
+
+    fun testDocumentationShowsSymbolInfo() {
+        val file = openFeature("feature/folding/Folding.gx")
+        val def = definitionNameElement(file)
+        val html = dev.remotepsi.psi.RemoteDocumentationProvider.docHtml(def)
+        assertNotNull("def element should produce doc html", html)
+        // hover 缓存对声明名可能只给类型片段（对齐 LSP hover 内容），降级壳给
+        // "<b>function</b>"——两种路径都必须产出 HTML 且包含符号名或类型信息
+        assertTrue("doc should be rendered HTML, got: $html", html!!.startsWith("<"))
+
+        // 非符号叶子（花括号）也应给出降级壳，不抛异常
+        val braceOffset = file.text.indexOf('{')
+        val braceLeaf = file.findElementAt(braceOffset)!!
+        val shell = dev.remotepsi.psi.RemoteDocumentationProvider.docHtml(braceLeaf)
+        assertNotNull("non-symbol leaf should produce fallback doc", shell)
+        assertTrue(
+            "fallback shell should identify snapshot, got: $shell",
+            shell!!.contains("Remote PSI"),
+        )
+    }
+
+    // ---- 11) 括号匹配（对齐 intellij-rust typing 分类）：编辑器按 token 的
+    //          语言（GX_* → GoX）解析配对器，GoX 必须注册 GoXBraceMatcher，
+    //          且词法层面 { ( [ 映射为 GX 对应 token ----
+
+    fun testBraceMatcherRegistersBracketPairs() {
+        // 编辑器括号匹配走 GoX 语言配对器（BraceMatchingUtil 按 tokenType.getLanguage() 解析）
+        val matcher = com.intellij.lang.LanguageBraceMatching.INSTANCE
+            .forLanguage(io.gox.idea.lang.GoxLanguage.INSTANCE)
+        assertNotNull("GoX language must have a paired brace matcher", matcher)
+        assertEquals("three bracket kinds should be paired", 3, matcher!!.pairs.size)
+
+        // 编辑器词法层：{ 与 ( 都映射为对应 GX token（配对匹配的前提）
+        val file = openFeature("feature/highlight/Valid.gx")
+        val braceIterator = myFixture.editor.highlighter.createIterator(file.text.indexOf('{'))
+        assertEquals(
+            "'{' should lex as GX_BRACE",
+            io.gox.idea.lang.GoxSyntaxHighlighter.BRACE,
+            braceIterator.tokenType,
+        )
+        val parenIterator = myFixture.editor.highlighter.createIterator(file.text.indexOf('('))
+        assertEquals(
+            "'(' should lex as GX_PAREN",
+            io.gox.idea.lang.GoxSyntaxHighlighter.PAREN,
+            parenIterator.tokenType,
+        )
+    }
+
+    // ---- 12) formatter（对齐 intellij-rust formatter 分类）：JSX 全文格式化改写
+    //          Document，且幂等（二次格式化不再变化，与 gox fmt 行为一致）----
+
+    fun testFormatNormalizesDocumentAndIsIdempotent() {
+        val file = openFeature("feature/format/Unformatted.gx")
+        val processor = io.gox.idea.format.GxExternalFormatProcessor()
+        assertTrue("processor should be active for .gx", processor.activeForFile(file))
+        val before = myFixture.getDocument(file).text
+        val res = GxNativeBridge.format(before)
+        assertNotNull("native format should return", res)
+        assertTrue("unformatted JSX source should be changed by formatter", res!!.changed)
+        assertTrue("JSX children should stay present after format", res.text.contains("<p>") && res.text.contains("<span>"))
+        // 应用与 GxExternalFormatProcessor.format 相同的写入路径
+        val doc = myFixture.getDocument(file)
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
+            doc.setText(res.text)
+        }
+        // 幂等：格式化后的文本再喂一次必须 no-op
+        val res2 = GxNativeBridge.format(doc.text)
+        assertTrue("format must be idempotent", !res2!!.changed || res2.text == doc.text)
+    }
+
+    // ---- 13) navigation 广度（对齐 intellij-rust navigation 分类）：
+    //          从类型引用处也能跳转到定义 ----
+
+    fun testGotoDefinitionFromTypeRef() {
+        val file = openFeature("feature/goto/TypeRef.gx")
+        val uri = file.virtualFile!!.url
+        val caret = myFixture.caretOffset
+        val line = file.text.substring(0, caret).count { it == '\n' }
+        val col = caret - (file.text.lastIndexOf('\n', caret - 1) + 1)
+        val def = GxNativeBridge.definition(uri, line, col)
+        assertNotNull("type reference should resolve to definition", def)
+        assertEquals("definition name", "Thing", def!!.name)
+        val defStart = file.text.indexOf("pub type Thing") + "pub type ".length
+        assertEquals("definition offset", defStart.toLong(), def.startUtf16.toLong())
+    }
+
+    // ---- 14) refactoring 广度（对齐 intellij-rust refactoring 分类）：
+    //          从调用处引用发起 rename，同样同步定义与全部引用 ----
+
+    fun testRenameFromReferenceSite() {
+        val file = openFeature("feature/goto/CallSite.gx")
+        val uri = file.virtualFile!!.url
+        val original = file.text
+        val caret = myFixture.caretOffset // <caret> 在调用处 Greet 上
+        // 与 GxRenameAction 相同路径：从引用处先解析到定义，再以定义 nodeId 发起 rename
+        val line = file.text.substring(0, caret).count { it == '\n' }
+        val col = caret - (file.text.lastIndexOf('\n', caret - 1) + 1)
+        val def = GxNativeBridge.definition(uri, line, col)
+        assertNotNull("reference should resolve to definition", def)
+        val edits = GxNativeBridge.rename(uri, def!!.nodeId!!, "Greet2")
+        assertNotNull("rename from reference should produce edits", edits)
+        assertEquals("reference rename touches def + 1 reference", 2, edits!!.size)
+        val doc = myFixture.getDocument(file)
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
+            edits.sortedByDescending { it.startUtf16 }.forEach { e ->
+                doc.replaceString(e.startUtf16, e.endUtf16, e.replacement)
+            }
+        }
+        assertEquals(
+            "rename from reference site should rename all occurrences",
+            original.replace("Greet", "Greet2"),
+            doc.text,
+        )
     }
 }

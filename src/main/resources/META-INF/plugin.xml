@@ -69,6 +69,8 @@
         <lang.psiStructureViewFactory language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteStructureViewFactory"/>
         <lang.foldingBuilder language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteFoldingBuilder"/>
         <lang.braceMatcher language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteBraceMatcher"/>
+        <!-- 编辑器括号匹配按 token 的语言（GX_* → GoX）解析配对器，必须给 GoX 也注册一份 -->
+        <lang.braceMatcher language="GoX" implementationClass="io.gox.idea.lang.GoxBraceMatcher"/>
         <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>

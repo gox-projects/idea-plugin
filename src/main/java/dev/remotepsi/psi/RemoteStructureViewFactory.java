@@ -46,6 +46,7 @@ public final class RemoteStructureViewFactory implements PsiStructureViewFactory
         if (RemotePsiContext.of(e) == null) return false;
         int t = RemotePsiContext.typeIdOf(e);
         boolean named = t == RemoteTypeIds.TYPE_FUNCTION
+                || t == RemoteTypeIds.TYPE_METHOD
                 || t == RemoteTypeIds.TYPE_PARAM
                 || t == RemoteTypeIds.TYPE_IDENTIFIER;
         return named && e.getText() != null && !e.getText().trim().isEmpty();

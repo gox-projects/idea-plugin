@@ -1,0 +1,10 @@
+package app
+
+pub type Thing int
+
+pub func (t Thing) DoWork() int { return 0 }
+
+func run() {
+    var b <caret>Thing
+    b.DoWork()
+}
