@@ -311,8 +311,7 @@ object GxSourceScanner {
      * 递归调用检测：返回 [decl] 函数体内对自身名字的调用（`name(`）的 offset 列表。
      * 纯词法启发式：体内与参数同名的标识符可能被误判（保守方向——多标一个
      * 递归图标无害），跨文件/闭包重绑定不追踪。
-     */
-    fun recursiveCalls(text: CharSequence, decl: FuncDecl): List<Int> {
+     */    fun recursiveCalls(text: CharSequence, decl: FuncDecl): List<Int> {
         val tokens = lex(text)
         val openIdx = tokens.indexOfFirst { it.start == decl.parenOpen }
         if (openIdx < 0) return emptyList()
@@ -353,6 +352,68 @@ object GxSourceScanner {
                 if (next != null && next.isOpenParen(text)) out.add(t.start)
             }
             j++
+        }
+        return out
+    }
+
+    /** 方法链中的调用点：hint 放在调用收括号之后，hover 查询用方法名起点。 */
+    data class ChainCall(val hintOffset: Int, val nameOffset: Int, val name: String)
+
+    /**
+     * 方法链调用点检测（总链环 ≥ 2 才产出，单环无中间类型可提示）：
+     *   b.DoWork().bitSize()       →  两个调用点（b 是普通 receiver）
+     *   strings.New().W("a").W(2)  →  三个调用点
+     *   bar().baz()                →  两个调用点（链头自身是调用也计入）
+     *   x.foo() / foo(a)           →  单环不产出（普通调用不误报）
+     * 链头无环时不消费（i++ 继续），实参里的嵌套链作为独立链头照常检出。
+     * 字符串/注释是单 token 天然不干扰；多行链（. 前换行）同源支持。
+     */
+    fun methodChainCalls(text: CharSequence): List<ChainCall> {
+        val tokens = lex(text)
+        val out = ArrayList<ChainCall>()
+        var i = 0
+        while (i < tokens.size) {
+            val t = tokens[i]
+            // 链头：receiver（标识符/调用/字符串/数字），且前一个非空白 token 不是 '.'（外层链的环）
+            val isReceiver = t.type == GoxSyntaxHighlighter.IDENTIFIER ||
+                t.type == GoxSyntaxHighlighter.FUNCTION_CALL ||
+                t.type == GoxSyntaxHighlighter.STRING || t.type == GoxSyntaxHighlighter.NUMBER
+            if (!isReceiver) { i++; continue }
+            val prev = nonWsBefore(tokens, i)
+            if (prev != null && prev.type == GoxSyntaxHighlighter.OPERATOR && prev.text(text) == ".") { i++; continue }
+
+            // 链头自身是调用（name(...)）→ 计入第 1 环
+            val calls = ArrayList<ChainCall>()
+            var j = i + 1
+            val headNext = nonWs(tokens, i + 1)
+            if (headNext != null && headNext.isOpenParen(text)) {
+                val openIdx = tokens.indexOf(headNext)
+                val closeIdx = matchingClose(tokens, text, openIdx)
+                if (closeIdx >= 0) {
+                    calls.add(ChainCall(tokens[closeIdx].end, t.start, t.text(text)))
+                    j = closeIdx + 1
+                }
+            }
+            // 后续 .name(...) 环
+            while (true) {
+                val dot = nonWs(tokens, j) ?: break
+                if (dot.type != GoxSyntaxHighlighter.OPERATOR || dot.text(text) != ".") break
+                val name = nonWs(tokens, tokens.indexOf(dot) + 1) ?: break
+                if (name.type != GoxSyntaxHighlighter.FUNCTION_CALL && name.type != GoxSyntaxHighlighter.IDENTIFIER) break
+                val open = nonWs(tokens, tokens.indexOf(name) + 1) ?: break
+                if (!open.isOpenParen(text)) break
+                val openIdx = tokens.indexOf(open)
+                val closeIdx = matchingClose(tokens, text, openIdx)
+                if (closeIdx < 0) break
+                calls.add(ChainCall(tokens[closeIdx].end, name.start, name.text(text)))
+                j = closeIdx + 1
+            }
+            if (calls.size >= 2) {
+                out.addAll(calls)
+                i = maxOf(j, i + 1) // 整链消费（链环内部不再作为链头重复检出）
+            } else {
+                i++ // 无环/单环：只前进一步，实参里的嵌套链照常检出
+            }
         }
         return out
     }

@@ -97,6 +97,8 @@ class GoxRegistrationTest : BasePlatformTestCase() {
         for (lang in listOf("GoX", "RemotePSI")) {
             assertTrue("必须为 $lang 注册 GxTypeHintsProvider",
                 plugin.contains("<codeInsight.inlayHints language=\"$lang\" implementationClass=\"io.gox.idea.hints.GxTypeHintsProvider\""))
+            assertTrue("必须为 $lang 注册 GxMethodChainHintsProvider",
+                plugin.contains("<codeInsight.inlayHints language=\"$lang\" implementationClass=\"io.gox.idea.hints.GxMethodChainHintsProvider\""))
         }
         // 4 个新意图全部注册（className 是 @Tag 子元素，嵌套注册形态）
         for (cls in listOf(

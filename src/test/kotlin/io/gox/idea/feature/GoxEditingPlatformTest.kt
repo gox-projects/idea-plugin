@@ -15,6 +15,7 @@ import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.gox.idea.editing.GxSourceScanner
+import io.gox.idea.hints.GxMethodChainHintsProvider
 import io.gox.idea.hints.GxParameterNameHintsProvider
 import io.gox.idea.hints.GxTypeHintsProvider
 import io.gox.idea.intention.GxAddImportIntention
@@ -303,8 +304,67 @@ class GoxEditingPlatformTest : BasePlatformTestCase() {
         }
     }
 
-    /** 测试用 InlayHintsSink：只记录 inline 提示 (offset, 文本)。 */
-    private class RecordingInlaySink : InlayHintsSink {
+    // ---- inlay hints：方法链类型提示（对齐 intellij-rust method chain hints）----
+
+    fun testMethodChainDetectionLexical() {
+        val src = "func demo() {\n\tvar b Thing\n\tb.DoWork().bitSize()\n\tx.foo()\n}\n"
+        val calls = GxSourceScanner.methodChainCalls(src)
+        assertEquals("two-link chain → two call sites, single link → none", 2, calls.size)
+        assertEquals(src.indexOf("DoWork"), calls[0].nameOffset)
+        assertEquals(src.indexOf("DoWork()") + "DoWork()".length, calls[0].hintOffset)
+        assertEquals("bitSize", calls[1].name)
+        assertEquals(src.indexOf("bitSize()") + "bitSize()".length, calls[1].hintOffset)
+    }
+
+    fun testMethodChainDetectionMultilineAndNested() {
+        val src = "func demo() {\n\tstrings.NewBuilder().\n\t\tWrite(\"a\").\n\t\tWrite(\"b\")\n\tfoo(bar().baz(), 1)\n}\n"
+        val calls = GxSourceScanner.methodChainCalls(src)
+        assertEquals("multiline chain has 3 links; nested bar().baz() inside args has 2", 5, calls.size)
+    }
+
+    fun testMethodChainHintsProviderEndToEnd() {
+        val src = "package main\n\npub type Thing int\n\npub func (t Thing) DoWork() int { return 0 }\n\nfunc demo() {\n\tvar b Thing\n\tb.DoWork().bitSize()\n}\n"
+        val file = myFixture.configureByText("c.gx", src)
+        val provider = GxMethodChainHintsProvider()
+        val settings = provider.createSettings()
+        assertTrue("chain hints default on", settings.showMethodChainTypes)
+        val sink = RecordingInlaySink()
+        val collector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        collector.collect(file, myFixture.editor, sink)
+        assertEquals("DoWork hover → : int; unknown bitSize → no hint (zero-guess)", 1, sink.inline.size)
+        assertEquals(": int", sink.inline.single().second)
+    }
+
+    fun testMethodChainHintsSettingsToggleSilencesCollector() {
+        val src = "package main\n\npub type Thing int\n\npub func (t Thing) DoWork() int { return 0 }\n\nfunc demo() {\n\tvar b Thing\n\tb.DoWork().bitSize()\n}\n"
+        val file = myFixture.configureByText("c.gx", src)
+        val provider = GxMethodChainHintsProvider()
+        val settings = provider.createSettings()
+        val sink = RecordingInlaySink()
+        val collector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        collector.collect(file, myFixture.editor, sink)
+        assertEquals(1, sink.inline.size)
+        settings.showMethodChainTypes = false
+        val offCollector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        sink.inline.clear()
+        offCollector.collect(file, myFixture.editor, sink)
+        assertEquals("disabled → no hints", 0, sink.inline.size)
+    }
+
+    fun testMethodChainHintsPanelExposesCheckbox() {
+        val changeListener = object : ChangeListener {
+            override fun settingsChanged() {}
+        }
+        val provider = GxMethodChainHintsProvider()
+        val settings = provider.createSettings()
+        val component = provider.createConfigurable(settings).createComponent(changeListener)
+        val cb = component as? JCheckBox ?: component.components.filterIsInstance<JCheckBox>().first()
+        cb.isSelected = false
+        cb.actionListeners.forEach { it.actionPerformed(null) }
+        assertFalse(settings.showMethodChainTypes)
+    }
+
+    /** 测试用 InlayHintsSink：只记录 inline 提示 (offset, 文本)。 */    private class RecordingInlaySink : InlayHintsSink {
         val inline = mutableListOf<Pair<Int, String>>()
 
         override fun addInlineElement(

@@ -86,6 +86,8 @@
         <codeInsight.inlayHints language="GoX" implementationClass="io.gox.idea.hints.GxParameterNameHintsProvider"/>
         <codeInsight.inlayHints language="RemotePSI" implementationClass="io.gox.idea.hints.GxTypeHintsProvider"/>
         <codeInsight.inlayHints language="GoX" implementationClass="io.gox.idea.hints.GxTypeHintsProvider"/>
+        <codeInsight.inlayHints language="RemotePSI" implementationClass="io.gox.idea.hints.GxMethodChainHintsProvider"/>
+        <codeInsight.inlayHints language="GoX" implementationClass="io.gox.idea.hints.GxMethodChainHintsProvider"/>
         <!-- surround-with：Ctrl+Alt+T 包围选中（{} / if / for / ()），Document 级插入 -->
         <lang.surroundDescriptor language="RemotePSI" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
         <lang.surroundDescriptor language="GoX" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
