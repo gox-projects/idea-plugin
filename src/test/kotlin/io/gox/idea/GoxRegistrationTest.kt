@@ -101,6 +101,7 @@ class GoxRegistrationTest : BasePlatformTestCase() {
         // 4 个新意图全部注册（className 是 @Tag 子元素，嵌套注册形态）
         for (cls in listOf(
             "GxTogglePubIntention", "GxLetToVarIntention", "GxVarToLetIntention", "GxRemoveUnusedImportIntention",
+            "GxFlipArgumentsIntention", "GxSortImportsIntention",
         )) {
             assertTrue("必须注册意图 $cls", plugin.contains("<className>io.gox.idea.intention.$cls</className>"))
         }

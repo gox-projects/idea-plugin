@@ -71,6 +71,14 @@ object GxSourceScanner {
         return d
     }
 
+    /** depth 的公开形态：flip 意图等外部纯词法分析复用。 */
+    fun parenDepth(tokens: List<Tok>, s: CharSequence, from: Int, to: Int): Int =
+        depth(tokens, s, from, to)
+
+    /** matchingClose 的公开形态：flip 意图等外部纯词法分析复用。 */
+    fun matchingCloseIndex(tokens: List<Tok>, s: CharSequence, at: Int): Int =
+        matchingClose(tokens, s, at)
+
     /** 从 index at（含）开始匹配与 at 处 '(' 配对的 ')' 的 token 下标；找不到返回 -1。 */
     private fun matchingClose(tokens: List<Tok>, s: CharSequence, at: Int): Int {
         var d = 0

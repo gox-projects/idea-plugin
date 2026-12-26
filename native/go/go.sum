@@ -6,3 +6,7 @@ github.com/robertpanvip/gox-core v0.6.16-0.20261225014901-2092125ddd25 h1:H1T1Me
 github.com/robertpanvip/gox-core v0.6.16-0.20261225014901-2092125ddd25/go.mod h1:qIiBP3pS4L851lnikT22/32zQ7HbIrvIT36dPI/lP6I=
 github.com/robertpanvip/gox-core v0.6.18-0.20261226015648-0530003e2d11 h1:OSoOlEpQ70rejwN2lcVwCP/dy+LyLLWhAtMYQHAUhFo=
 github.com/robertpanvip/gox-core v0.6.18-0.20261226015648-0530003e2d11/go.mod h1:qIiBP3pS4L851lnikT22/32zQ7HbIrvIT36dPI/lP6I=
+github.com/robertpanvip/gox-core v0.6.18-0.20261226022646-4ab14ce8cdbb h1:i1NEsW824nTuBXAZGSKsH2J3VaXw2u5/Z/x3P4jCZl8=
+github.com/robertpanvip/gox-core v0.6.18-0.20261226022646-4ab14ce8cdbb/go.mod h1:qIiBP3pS4L851lnikT22/32zQ7HbIrvIT36dPI/lP6I=
+github.com/robertpanvip/gox-core v0.6.18-0.20261226055039-7944f614528f h1:eMh2jMNa39bLRqVn/mkcFt70OV+GGJq2MSrQH+E43fE=
+github.com/robertpanvip/gox-core v0.6.18-0.20261226055039-7944f614528f/go.mod h1:qIiBP3pS4L851lnikT22/32zQ7HbIrvIT36dPI/lP6I=

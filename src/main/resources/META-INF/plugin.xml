@@ -115,6 +115,12 @@
         <intentionAction>
             <className>io.gox.idea.intention.GxRemoveUnusedImportIntention</className>
         </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxFlipArgumentsIntention</className>
+        </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxSortImportsIntention</className>
+        </intentionAction>
         <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>

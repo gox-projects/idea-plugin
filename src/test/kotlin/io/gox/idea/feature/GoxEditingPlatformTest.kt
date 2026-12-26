@@ -18,9 +18,11 @@ import io.gox.idea.editing.GxSourceScanner
 import io.gox.idea.hints.GxParameterNameHintsProvider
 import io.gox.idea.hints.GxTypeHintsProvider
 import io.gox.idea.intention.GxAddImportIntention
+import io.gox.idea.intention.GxFlipArgumentsIntention
 import io.gox.idea.intention.GxFormatIntention
 import io.gox.idea.intention.GxLetToVarIntention
 import io.gox.idea.intention.GxRemoveUnusedImportIntention
+import io.gox.idea.intention.GxSortImportsIntention
 import io.gox.idea.intention.GxTogglePubIntention
 import io.gox.idea.intention.GxVarToLetIntention
 import io.gox.idea.lang.GoxCommenter
@@ -414,6 +416,123 @@ class GoxEditingPlatformTest : BasePlatformTestCase() {
         myFixture.configureByText("a.gx", src)
         myFixture.editor.caretModel.moveToOffset(src.indexOf("\"fmt\"") + 1)
         assertFalse("used import must not be removable", GxRemoveUnusedImportIntention().isAvailable(project, myFixture.editor, myFixture.file))
+    }
+
+    // ---- intentions：flip 参数 / 排序 imports（对齐 RsFlipArguments / RsSort）----
+
+    fun testFlipArgumentsSwapsAroundCaret() {
+        val src = "func demo() {\n\tfoo(a, b)\n}\n"
+        myFixture.configureByText("a.gx", src)
+        // 光标在最后一个实参 b 内 → 与前一个交换
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("b)"))
+        val intention = GxFlipArgumentsIntention()
+        assertTrue("caret inside args → intention available", intention.isAvailable(project, myFixture.editor, myFixture.file))
+        assertEquals("Flip arguments", intention.text)
+        myFixture.launchAction(intention)
+        assertEquals("func demo() {\n\tfoo(b, a)\n}\n", myFixture.getDocument(myFixture.file).text)
+    }
+
+    fun testFlipArgumentsSwapsNextElementFromCaret() {
+        val src = "func demo() {\n\tfoo(alpha, beta)\n}\n"
+        myFixture.configureByText("a.gx", src)
+        // 光标在第一个实参 alpha 内 → 与下一个交换
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("alpha") + 2)
+        val intention = GxFlipArgumentsIntention()
+        assertTrue(intention.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(intention)
+        assertEquals("func demo() {\n\tfoo(beta, alpha)\n}\n", myFixture.getDocument(myFixture.file).text)
+    }
+
+    fun testFlipArgumentsOnCommaFlipsAroundComma() {
+        val src = "foo(x, y)"
+        myFixture.configureByText("a.gx", src)
+        // 光标恰在逗号上 → 逗号两侧互换
+        myFixture.editor.caretModel.moveToOffset(src.indexOf(","))
+        val intention = GxFlipArgumentsIntention()
+        assertTrue(intention.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(intention)
+        assertEquals("foo(y, x)", myFixture.getDocument(myFixture.file).text)
+    }
+
+    fun testFlipArgumentsKeepsMultilineIndent() {
+        val src = "func demo() {\n\tfoo(\n\t\talpha,\n\t\tbeta,\n\t)\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("beta") + 1)
+        val intention = GxFlipArgumentsIntention()
+        assertTrue(intention.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(intention)
+        assertEquals(
+            "multiline call keeps per-line indentation",
+            "func demo() {\n\tfoo(\n\t\tbeta,\n\t\talpha,\n\t)\n}\n",
+            myFixture.getDocument(myFixture.file).text,
+        )
+    }
+
+    fun testFlipArgumentsNotAvailableOutsideArgList() {
+        val src = "func demo() {\n\tfoo(a)\n\tbar(b)\n}\n"
+        myFixture.configureByText("a.gx", src)
+        // 光标在被调名 foo 上（不在任何实参列表内）
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("foo") + 1)
+        assertFalse("callee name is outside the arg list", GxFlipArgumentsIntention().isAvailable(project, myFixture.editor, myFixture.file))
+        // 单实参无从交换
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("(a)") + 1)
+        assertFalse("single argument cannot flip", GxFlipArgumentsIntention().isAvailable(project, myFixture.editor, myFixture.file))
+    }
+
+    fun testFlipArgumentsSkipsNestedAndStrings() {
+        val src = "foo(bar(1, 2), \"a,b\")"
+        myFixture.configureByText("a.gx", src)
+        // 光标在内层 bar 的实参里 → 只翻内层
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("1, 2") + 3)
+        val intention = GxFlipArgumentsIntention()
+        assertTrue(intention.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(intention)
+        assertEquals("foo(bar(2, 1), \"a,b\")", myFixture.getDocument(myFixture.file).text)
+    }
+
+    fun testSortImportsBlockAlphabetically() {
+        val src = "package main\n\nimport (\n\t\"zoo\"\n\t// 中间注释保持原位\n\t\"apple\"\n)\n\nfunc main() {\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("\"apple\"") + 1)
+        val intention = GxSortImportsIntention()
+        assertTrue("unsorted block → intention available", intention.isAvailable(project, myFixture.editor, myFixture.file))
+        assertEquals("Sort import paths alphabetically", intention.text)
+        myFixture.launchAction(intention)
+        assertEquals(
+            "import lines sorted, comment line stays put",
+            "package main\n\nimport (\n\t\"apple\"\n\t// 中间注释保持原位\n\t\"zoo\"\n)\n\nfunc main() {\n}\n",
+            myFixture.getDocument(myFixture.file).text,
+        )
+    }
+
+    fun testSortImportsContiguousSingleLines() {
+        val src = "package main\n\nimport \"zoo\"\nimport \"apple\"\n\nfunc main() {\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("import \"zoo\"") + 1)
+        val intention = GxSortImportsIntention()
+        assertTrue(intention.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(intention)
+        assertEquals(
+            "package main\n\nimport \"apple\"\nimport \"zoo\"\n\nfunc main() {\n}\n",
+            myFixture.getDocument(myFixture.file).text,
+        )
+    }
+
+    fun testSortImportsAlreadySortedNotAvailable() {
+        val src = "package main\n\nimport (\n\t\"apple\"\n\t\"zoo\"\n)\n\nfunc main() {\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("\"zoo\"") + 1)
+        assertFalse(
+            "sorted block must not offer a no-op sort",
+            GxSortImportsIntention().isAvailable(project, myFixture.editor, myFixture.file),
+        )
+    }
+
+    fun testSortImportsNotAvailableOutsideImports() {
+        val src = "package main\n\nfunc main() {\n\tprintln(\"apple\")\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("println") + 1)
+        assertFalse(GxSortImportsIntention().isAvailable(project, myFixture.editor, myFixture.file))
     }
 
     // ---- surround-with：新增 4 种（!/字符串/模板/if err）----
