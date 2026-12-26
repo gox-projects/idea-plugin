@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+// Teh qucik brownox jumps over the lazy dog
+func main() {
+	fmt.Println("hello wrold")
+}

@@ -72,6 +72,18 @@ class GoxRegistrationTest : BasePlatformTestCase() {
             plugin.contains("externalFormatProcessor implementation=\"io.gox.idea.format.GxExternalFormatProcessor\""))
     }
 
+    fun `test spellchecker support registered for both languages`() {
+        val plugin = javaClass.classLoader.getResourceAsStream("META-INF/plugin.xml")
+            ?.bufferedReader()?.readText()
+            ?: throw AssertionError("plugin.xml not found on test classpath")
+        // 拼写检查必须双语言注册：GoX 降级树 + RemotePSI 原生树，两条 PSI 路径都要接住。
+        // 注意不断言 "/>" 结尾：intellij 平台插件 patchPluginXml 会规范化自闭合标签。
+        assertTrue("必须为 GoX 注册 spellchecker.support",
+            plugin.contains("<spellchecker.support language=\"GoX\" implementationClass=\"io.gox.idea.spell.GxSpellcheckingStrategy\""))
+        assertTrue("必须为 RemotePSI 注册 spellchecker.support",
+            plugin.contains("<spellchecker.support language=\"RemotePSI\" implementationClass=\"io.gox.idea.spell.GxSpellcheckingStrategy\""))
+    }
+
     /**
      * 回归：未配置 gxserver（默认）时，.gx 文件必须仍能建出 PSI 视图。
      *

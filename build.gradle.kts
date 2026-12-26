@@ -64,6 +64,9 @@ dependencies {
             // 会因缺少模块描述而失败——本地跑纯 JUnit 测试不需要它。
             testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
         }
+        // 拼写检查 API（com.intellij.spellchecker.*）是独立平台模块，不拼进来编不过。
+        // bundledModule 对 local() 与在线发行版两条路径都生效。
+        bundledModule("intellij.spellchecker")
     }
     // JNI 进程内集成：framework 的 dev.remotepsi.* 源码已移植进本仓（src/main），
     // 语义由 native/libgoxnative.so 提供。不再依赖 remote-psi-runtime.jar / gxserver 跨进程。
