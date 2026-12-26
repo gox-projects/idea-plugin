@@ -497,6 +497,32 @@ public final class TcpSemanticRpcClient implements SemanticRpcClient, AutoClosea
         return items == null ? new CompletionItem[0] : items;
     }
 
+    /**
+     * 补全缓存未命中回源（仅后台线程调用）：版本漂移时先同步重放文档
+     * （OPEN_DOCUMENT 携带最新源文本，gxserver 以新版本重建符号表并作废旧缓存），
+     * 再同步查询一次并写缓存，最后重读缓存返回。
+     * 修复的生产缺陷：预取管线（open/semanticTokens/hover/definition）从不覆盖
+     * 光标处的 completion 偏移，TCP 客户端的 complete() 是纯缓存读——生产环境
+     * 打字/点号后提示恒为空（测试环境 JNI 直调无此问题，故此前未暴露）。
+     */
+    @Override
+    public CompletionItem[] completeWithRefresh(long snapshotId, long version, int offsetUtf16, String uri,
+                                                String source, String importPath) {
+        if (snapshotId != this.snapshotId || version != this.version) {
+            try {
+                openGx(uri, source, snapshotId, version, importPath);
+            } catch (IOException e) {
+                return new CompletionItem[0];
+            }
+        }
+        try {
+            prefetchCompletion(uri, offsetUtf16).get();
+        } catch (Exception e) {
+            return new CompletionItem[0];
+        }
+        return complete(snapshotId, version, offsetUtf16, uri);
+    }
+
     // ------- 语义高亮 token（后台预取 + 本地缓存）-------
 
     /** 后台预取语义 token 到缓存；同步接口只读缓存，EDT 零阻塞。 */

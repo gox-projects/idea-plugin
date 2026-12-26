@@ -48,6 +48,17 @@ public interface SemanticRpcClient {
     }
 
     /**
+     * 补全缓存未命中时的回源路径：必要时重放文档（版本漂移）→ 查询 → 写缓存 → 重读缓存。
+     * 只允许在后台线程调用（fillCompletionVariants 由平台在后台线程执行）。
+     * 缓存型客户端（TCP/gxserver）覆写；同步型（JNI 进程内直调）默认直接重查即可。
+     * importPath 用于 gxserver 区分同名包（与 openGx 同语义）。
+     */
+    default CompletionItem[] completeWithRefresh(long snapshotId, long version, int offsetUtf16, String uri,
+                                                 String source, String importPath) {
+        return complete(snapshotId, version, offsetUtf16, uri);
+    }
+
+    /**
      * 语义高亮 token（区别于 {@code SyntaxHighlighter} 的词法着色）：
      * 由语义模型按符号角色给出区间。后台预取，本地只读缓存，零阻塞。
      */

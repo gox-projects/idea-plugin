@@ -104,6 +104,11 @@ class GoxRegistrationTest : BasePlatformTestCase() {
         )) {
             assertTrue("必须注册意图 $cls", plugin.contains("<className>io.gox.idea.intention.$cls</className>"))
         }
+        // 关键字/内置类型补全双语言注册（降级树唯一候选来源 + 原生树补内置类型）
+        for (lang in listOf("GoX", "RemotePSI")) {
+            assertTrue("必须为 $lang 注册关键字补全 contributor",
+                plugin.contains("<completion.contributor language=\"$lang\" implementationClass=\"io.gox.idea.lang.GoxKeywordCompletionContributor\""))
+        }
     }
 
     /**

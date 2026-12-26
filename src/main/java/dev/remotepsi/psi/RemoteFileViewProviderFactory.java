@@ -170,7 +170,7 @@ public final class RemoteFileViewProviderFactory implements FileViewProviderFact
      * 从 GX 工作区根路径推导文件 importPath（相对根、以 / 分隔、去掉扩展名）。
      * 未配置 rpsi.gx.root 或文件不在根下时返回空串（gxserver 用 URI 兜底，单包场景无误）。
      */
-    private static String importPathOf(VirtualFile file) {
+    public static String importPathOf(VirtualFile file) {
         String root = System.getProperty(GX_ROOT_PROP);
         if (root == null || root.isEmpty()) return "";
         String path = file.getPath();
