@@ -35,6 +35,18 @@ object GxSourceScanner {
         val parenClose: Int,
         /** 参数名列表；含未命名参数（如变参 ...T）时为空列表（本声明不产生参数提示）。 */
         val params: List<String>,
+        /** 方法 receiver 的类型名（func (r T) / func (r *T) → T）；普通函数为 null。 */
+        val receiverType: String? = null,
+    )
+
+    /** interface 声明里的方法签名（无方法体，纯签名行）。 */
+    data class InterfaceMethod(val name: String, val nameOffset: Int)
+
+    /** 一个 interface 声明的结构切片。 */
+    data class InterfaceDecl(
+        val name: String,
+        val nameOffset: Int,
+        val methods: List<InterfaceMethod>,
     )
 
     fun lex(text: CharSequence): List<Tok> {
@@ -69,6 +81,68 @@ object GxSourceScanner {
             if (tokens[k].isCloseParen(s)) d--
         }
         return d
+    }
+
+    /** receiver 括号内 tokens[from, closeIdx) 的类型名：取最后一个标识符 token（兼容 r T / r *T）。 */
+    private fun receiverTypeName(text: CharSequence, tokens: List<Tok>, from: Int, closeIdx: Int): String? {
+        var last: Tok? = null
+        for (k in from until closeIdx) {
+            val t = tokens[k]
+            if (t.isIgnorable()) continue
+            if (t.isIdentLike(text)) last = t
+        }
+        return last?.text(text)
+    }
+
+    /**
+     * 扫描 interface 声明：`type X interface { ... }` 体内的顶层方法签名
+     * （`Name(...)`，无方法体）。嵌套类型字面量不追踪——签名行是纯声明。
+     */
+    fun interfaceDeclarations(text: CharSequence): List<InterfaceDecl> {
+        val tokens = lex(text)
+        val out = ArrayList<InterfaceDecl>()
+        var i = 0
+        while (i < tokens.size) {
+            val t = tokens[i]
+            if (t.type != GoxSyntaxHighlighter.TYPE_KEYWORD || t.text(text) != "type") { i++; continue }
+            val name = nonWs(tokens, i + 1) ?: break
+            if (!name.isIdentLike(text)) { i++; continue }
+            val kw = nonWs(tokens, tokens.indexOf(name) + 1) ?: break
+            if (kw.type != GoxSyntaxHighlighter.TYPE_KEYWORD || kw.text(text) != "interface") { i = tokens.indexOf(name); continue }
+            val brace = nonWs(tokens, tokens.indexOf(kw) + 1) ?: break
+            if (brace.type != GoxSyntaxHighlighter.BRACE || brace.text(text) != "{") { i = tokens.indexOf(name); continue }
+            val openIdx = tokens.indexOf(brace)
+            // 配对 '}'（忽略字符串/注释，是单 token；嵌套只会来自方法签名内的类型括号）
+            var d = 0
+            var closeIdx = -1
+            var k = openIdx
+            while (k < tokens.size) {
+                val tk = tokens[k]
+                if (tk.type == GoxSyntaxHighlighter.BRACE) {
+                    if (tk.text(text) == "{") d++ else { d--; if (d == 0) { closeIdx = k; break } }
+                }
+                k++
+            }
+            if (closeIdx < 0) { i = openIdx; continue }
+            // 体内顶层方法签名：标识符形态 token（签名行带 '(' 会被 lexer 归为
+            // FUNCTION_CALL，与 IDENTIFIER 都认）紧跟 '('，配对后无方法体
+            val methods = ArrayList<InterfaceMethod>()
+            var j = openIdx + 1
+            while (j < closeIdx) {
+                val sig = tokens[j]
+                if (sig.type != GoxSyntaxHighlighter.IDENTIFIER && sig.type != GoxSyntaxHighlighter.FUNCTION_CALL) { j++; continue }
+                val sigOpen = nonWs(tokens, j + 1)
+                if (sigOpen == null || !sigOpen.isOpenParen(text)) { j++; continue }
+                val sigOpenIdx = tokens.indexOf(sigOpen)
+                val sigClose = matchingClose(tokens, text, sigOpenIdx)
+                if (sigClose < 0 || sigClose >= closeIdx) break
+                methods.add(InterfaceMethod(sig.text(text), sig.start))
+                j = sigClose + 1
+            }
+            out.add(InterfaceDecl(name.text(text), name.start, methods))
+            i = closeIdx
+        }
+        return out
     }
 
     /** depth 的公开形态：flip 意图等外部纯词法分析复用。 */
@@ -111,10 +185,12 @@ object GxSourceScanner {
             val afterFunc = nonWs(tokens, i + 1) ?: break
             var nameTok: Tok? = null
             var openTok: Tok? = null
+            var receiverType: String? = null
             if (afterFunc.isOpenParen(text)) {
                 // 方法 receiver：func (r T) Name(...) —— 跳过 receiver 括号后取名字
                 val close = matchingClose(tokens, text, i + 1)
                 if (close < 0) { i++; continue }
+                receiverType = receiverTypeName(text, tokens, i + 1, close)
                 val name = nonWs(tokens, close + 1) ?: break
                 if (!name.isIdentLike(text)) { i++; continue }
                 nameTok = name
@@ -135,6 +211,7 @@ object GxSourceScanner {
                     parenOpen = open.start,
                     parenClose = tokens[closeIdx].start,
                     params = paramNames(text, tokens, tokens.indexOf(open) + 1, closeIdx),
+                    receiverType = receiverType,
                 )
             )
             i = closeIdx

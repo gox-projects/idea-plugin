@@ -666,4 +666,52 @@ class GoxEditingPlatformTest : BasePlatformTestCase() {
         val marker = GxLineMarkerProvider().buildMarkersForLine(anchor).first { it.icon == AllIcons.Gutter.RecursiveMethod }
         assertEquals("marker range must cover the declaration name", "fact", src.substring(marker.startOffset, marker.endOffset))
     }
+
+    // ---- line markers：接口方法 → 实现标记（对齐 intellij-rust「implemented by」）----
+
+    fun testReceiverTypeAndInterfaceDetectionLexical() {
+        val src = "package main\n\ntype Speaker interface {\n\tSpeak() string\n}\n\ntype Dog int\n\nfunc (d Dog) Speak() string { return \"woof\" }\n\nfunc plain() {}\n"
+        val decls = GxSourceScanner.funcDeclarations(src)
+        assertEquals("Dog", decls.first { it.name == "Speak" }.receiverType)
+        assertNull("plain function has no receiver", decls.first { it.name == "plain" }.receiverType)
+        val ifaces = GxSourceScanner.interfaceDeclarations(src)
+        assertEquals(1, ifaces.size)
+        assertEquals("Speaker", ifaces[0].name)
+        assertEquals(listOf("Speak"), ifaces[0].methods.map { it.name })
+        assertEquals(src.indexOf("Speak() string"), ifaces[0].methods[0].nameOffset)
+    }
+
+    fun testInterfaceMethodMarkerNavigatesToImplementations() {
+        val src = "package main\n\ntype Speaker interface {\n\tSpeak() string\n}\n\ntype Dog int\n\nfunc (d Dog) Speak() string { return \"woof\" }\n\nfunc (c Cat) Speak() string { return \"meow\" }\n"
+        val file = myFixture.configureByText("i.gx", src)
+        val method = GxSourceScanner.interfaceDeclarations(src).single().methods.single()
+        val anchor = file.findElementAt(method.nameOffset)!!
+        val markers = GxLineMarkerProvider().buildMarkersForLine(anchor)
+        val impl = markers.firstOrNull { it.icon == AllIcons.Gutter.ImplementingFunctionalInterface }
+        assertNotNull("interface method with implementations must carry the implemented marker", impl)
+        assertEquals("marker range must cover the interface method name", "Speak", src.substring(impl!!.startOffset, impl.endOffset))
+    }
+
+    fun testInterfaceMethodWithoutImplHasNoMarker() {
+        val src = "package main\n\ntype Speaker interface {\n\tSpeak() string\n\tWhisper() string\n}\n\ntype Dog int\n\nfunc (d Dog) Speak() string { return \"woof\" }\n"
+        val file = myFixture.configureByText("i.gx", src)
+        val provider = GxLineMarkerProvider()
+        val ifaces = GxSourceScanner.interfaceDeclarations(src).single()
+        val speak = ifaces.methods.first { it.name == "Speak" }
+        val whisper = ifaces.methods.first { it.name == "Whisper" }
+        assertNotNull(
+            "Speak has a receiver implementation → marker",
+            provider.buildMarkersForLine(file.findElementAt(speak.nameOffset)!!).firstOrNull { it.icon == AllIcons.Gutter.ImplementingFunctionalInterface },
+        )
+        assertTrue(
+            "Whisper has no implementation → no marker",
+            provider.buildMarkersForLine(file.findElementAt(whisper.nameOffset)!!).none { it.icon == AllIcons.Gutter.ImplementingFunctionalInterface },
+        )
+        // 实现方法自身行不产出去实现标记（只有接口方法行有）
+        val implDecl = GxSourceScanner.funcDeclarations(src).first { it.name == "Speak" }
+        assertTrue(
+            "receiver method line must not carry the implemented marker",
+            provider.buildMarkersForLine(file.findElementAt(implDecl.nameOffset)!!).none { it.icon == AllIcons.Gutter.ImplementingFunctionalInterface },
+        )
+    }
 }

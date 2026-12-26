@@ -41,7 +41,7 @@ class GxLineMarkerProvider : LineMarkerProvider {
         }
     }
 
-    /** 每行取一个候选元素：函数/方法声明行产出「去引用」与「递归」两类标记（测试亦直接调用）。 */
+    /** 每行取一个候选元素：函数/方法声明行产出「去引用」「递归」，接口方法行产出「去实现」（测试亦直接调用）。 */
     fun buildMarkersForLine(el: PsiElement?): List<LineMarkerInfo<*>> {
         if (el == null) return emptyList()
         val file = el.containingFile ?: return emptyList()
@@ -49,12 +49,21 @@ class GxLineMarkerProvider : LineMarkerProvider {
         val text = file.viewProvider.document?.text ?: file.text
         if (el.textRange == null) return emptyList()
         val anchorLine = lineOf(text, el.textRange.startOffset)
+        val out = ArrayList<LineMarkerInfo<*>>()
+        // 接口方法 → 实现标记（对齐 intellij-rust 的 trait method「implemented by」gutter）
+        val ifaceMethod = GxSourceScanner.interfaceDeclarations(text)
+            .flatMap { it.methods }
+            .firstOrNull { lineOf(text, it.nameOffset) == anchorLine }
+        if (ifaceMethod != null) {
+            val ifaceLeaf = file.findElementAt(ifaceMethod.nameOffset)
+            if (ifaceLeaf != null) buildImplMarker(file, ifaceLeaf, ifaceMethod)?.let { out.add(it) }
+            return out
+        }
         val decl = GxSourceScanner.funcDeclarations(text)
             .firstOrNull { lineOf(text, it.nameOffset) == anchorLine } ?: return emptyList()
         // 锚点必须是叶子节点（平台 LineMarkerProvider 约定）：声明名叶子，
         // 而非 daemon 传入的行首元素（原生树里可能是复合节点）。
         val nameLeaf = file.findElementAt(decl.nameOffset) ?: return emptyList()
-        val out = ArrayList<LineMarkerInfo<*>>()
         // 递归标记：纯词法检测，无 JNI 依赖（GxNativeBridge 不可用也产出）。
         buildRecursionMarker(file, nameLeaf, decl)?.let { out.add(it) }
         // 去引用标记：语义数据走生产 JNI 链路。
@@ -81,6 +90,33 @@ class GxLineMarkerProvider : LineMarkerProvider {
             AllIcons.Gutter.RecursiveMethod,
             { tooltip },
             { e, _ -> navigateToOffsets(e, file, calls, "Recursive calls in ${decl.name}") },
+            GutterIconRenderer.Alignment.RIGHT,
+        )
+    }
+
+    /**
+     * 接口方法 → 实现标记（对齐 intellij-rust：trait 方法声明行显示
+     * 「implemented by」图标，点击跳到全部实现方法）。实现判定是纯词法：
+     * 文件内存在同名且带 receiver 的方法声明（receiver 类型是否真的满足
+     * 该接口不追踪——多标一个图标无害，方向保守）。
+     */
+    fun buildImplMarker(
+        file: PsiFile,
+        anchor: PsiElement,
+        method: GxSourceScanner.InterfaceMethod,
+    ): LineMarkerInfo<*>? {
+        val text = file.text
+        val impls = GxSourceScanner.funcDeclarations(text)
+            .filter { it.receiverType != null && it.name == method.name }
+        if (impls.isEmpty()) return null
+        val offsets = impls.map { it.nameOffset }
+        val tooltip = "Go to implementations of ${method.name}()"
+        return LineMarkerInfo(
+            anchor,
+            TextRange(method.nameOffset, method.nameOffset + method.name.length),
+            AllIcons.Gutter.ImplementingFunctionalInterface,
+            { tooltip },
+            { e, _ -> navigateToOffsets(e, file, offsets, "Implementations of ${method.name}()") },
             GutterIconRenderer.Alignment.RIGHT,
         )
     }
