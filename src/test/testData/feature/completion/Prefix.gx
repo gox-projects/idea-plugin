@@ -1,0 +1,9 @@
+package app
+
+pub func Greet() int {
+    return 1
+}
+
+func run() {
+    Gre<caret>
+}

@@ -30,7 +30,8 @@ import io.gox.idea.nativebridge.GxNativeBridge
  *   1) 输入合法代码无报错          2) 输错后整文件报红（诊断）
  *   3) 语义高亮（semanticTokens）   4) 跳转到定义
  *   5) Find Usages                 6) 重命名同步所有引用
- *   7) 输入后提示（completion）
+ *   7) 输入后提示（completion）：用户包成员 / std 包限定符（fmt.）/
+ *      标识符前缀（Gre|）三种上下文
  *
  * .so 由 buildNative 产物（processResources）打进测试 classpath，
  * ensureLoaded() 自动按平台抽取，无需任何命令行传参——CI 直接可跑。
@@ -203,6 +204,41 @@ class GoxFeaturePlatformTest : BasePlatformTestCase() {
             assertTrue(
                 "completion should suggest or auto-insert DoWork",
                 myFixture.getDocument(myFixture.file).text.contains("DoWork()"),
+            )
+        }
+    }
+
+    // ---- 7b) std 包限定符补全（fmt. → gxcore.StdCompletion 类型层兜底）----
+
+    fun testCompletionSuggestsStdPackageMembers() {
+        openFeature("feature/completion/StdDot.gx")
+        myFixture.complete(CompletionType.BASIC)
+        val items = myFixture.lookupElements
+        if (items != null) {
+            val names = items.mapNotNull { it.lookupString }
+            assertTrue("Println should be suggested for fmt., got: $names", names.contains("Println"))
+            assertTrue("GX lowercase println should be suggested, got: $names", names.contains("println"))
+        } else {
+            assertTrue(
+                "std completion should suggest or auto-insert Println",
+                myFixture.getDocument(myFixture.file).text.contains("Println"),
+            )
+        }
+    }
+
+    // ---- 7c) 标识符前缀补全（Gre| → 符号表 + 关键字兜底，IDE 按前缀过滤）----
+
+    fun testCompletionSuggestsIdentifierByPrefix() {
+        openFeature("feature/completion/Prefix.gx")
+        myFixture.complete(CompletionType.BASIC)
+        val items = myFixture.lookupElements
+        if (items != null) {
+            val names = items.mapNotNull { it.lookupString }
+            assertTrue("Greet should be suggested by prefix 'Gre', got: $names", names.contains("Greet"))
+        } else {
+            assertTrue(
+                "prefix completion should suggest or auto-insert Greet",
+                myFixture.getDocument(myFixture.file).text.contains("Greet"),
             )
         }
     }

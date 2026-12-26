@@ -85,8 +85,10 @@ if [ -z "${GOCACHE:-}" ]; then
 fi
 
 # 每次编译拉最新 gox-core：把 require 解析到远端 main 的最新提交。
+# 强制 GOPROXY=direct 直连 GitHub：部分镜像（如 tencent go proxy）对分支引用
+# 有缓存滞后，会把 @main 静默解析到旧提交，导致「每次最新」失效。
 echo "build.sh: syncing gox-core to latest main ..."
-"${GOENV[@]}" go get github.com/robertpanvip/gox-core@main
+"${GOENV[@]}" GOPROXY=direct go get github.com/robertpanvip/gox-core@main
 
 "${GOENV[@]}" CGO_ENABLED=1 \
     go build -buildmode=c-shared -o "$OUT" ./cmd/goxnative

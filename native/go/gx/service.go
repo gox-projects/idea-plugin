@@ -629,19 +629,83 @@ func (s *Service) RenameCrossFile(uri string, line, byteCol int, newName string)
 	return out, nil
 }
 
-// CompletionAt 按 (uri, line, byteCol) 在点号上下文给出成员补全（§10.17）。
-// 用户包内类型方法/struct 字段/跨包 pub 成员走 gxcore 精确语义；
-// std/未知 receiver 返回空切片，交回 IDE 侧符号表补全。
+// gxCompletionKeywords 是标识符前缀/裸光标补全的语言关键字（对齐 goxlsp
+// CompleteAt 回退路径的关键字清单）。
+var gxCompletionKeywords = []string{
+	"func", "pub", "type", "enum", "var", "const",
+	"import", "return", "if", "else", "for", "sig", "map", "filter", "reduce",
+}
+
+// CompletionAt 按 (uri, line, byteCol) 给出补全候选（§10.17）。三级优先：
+//  1) 点号上下文：gxcore.Workspace.Completion 精确语义图（用户包 receiver）；
+//  2) std/类型层兜底：gxcore.StdCompletion（fmt. / fmt.P| 等包限定符）；
+//  3) 标识符前缀/裸光标（Gre|）：文档符号表 + 关键字（与 goxlsp.CompleteAt
+//     回退同源，IDE 侧再按前缀过滤）。
 func (s *Service) CompletionAt(uri string, line, byteCol int) ([]CompletionOut, error) {
-	if _, err := s.getDoc(uri); err != nil {
+	d, err := s.getDoc(uri)
+	if err != nil {
 		return nil, err
 	}
-	cands := s.workspace().Completion(uri, line, byteCol)
-	out := make([]CompletionOut, 0, len(cands))
-	for _, c := range cands {
+	out := make([]CompletionOut, 0, 8)
+	for _, c := range s.workspace().Completion(uri, line, byteCol) {
 		out = append(out, CompletionOut{Name: c.Name, Kind: int(c.Kind), Detail: c.Detail})
 	}
+	if len(out) == 0 {
+		out = s.completionFallback(d, line, byteCol)
+	}
 	return out, nil
+}
+
+// completionFallback 是精确语义图未命中时的两级兜底：std 类型层 → 符号表+关键字。
+func (s *Service) completionFallback(d *docState, line, byteCol int) []CompletionOut {
+	// 1) std/类型层兜底：`fmt.`、`fmt.P|` 等包限定符上下文。
+	if off := lineByteColOffset(d.text, line, byteCol); off >= 0 {
+		var out []CompletionOut
+		for _, c := range gxcore.StdCompletion(d.text, off) {
+			k := stdKindRole(c.Kind)
+			out = append(out, CompletionOut{Name: c.Name, Kind: k, Detail: c.Signature})
+			// Go 原始拼写单列一条（小写条目优先，IDE 按前缀过滤后只留命中的）。
+			if c.GoName != "" && c.GoName != c.Name {
+				out = append(out, CompletionOut{Name: c.GoName, Kind: k, Detail: c.Signature})
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	// 2) 标识符前缀/裸光标：全文符号 + 关键字（不按前缀过滤，与 goxlsp 一致，
+	//    过滤由 IDE 的 CompletionResultSet 前缀匹配完成）。
+	out := make([]CompletionOut, 0, 32)
+	seen := map[string]bool{}
+	for _, sym := range d.table.Symbols() {
+		if sym.Name == "" || seen[sym.Name] {
+			continue
+		}
+		seen[sym.Name] = true
+		out = append(out, CompletionOut{Name: sym.Name, Kind: sym.Role})
+	}
+	for _, kw := range gxCompletionKeywords {
+		if seen[kw] {
+			continue
+		}
+		seen[kw] = true
+		out = append(out, CompletionOut{Name: kw, Kind: 0, Detail: "keyword"})
+	}
+	return out
+}
+
+// stdKindRole 把 typecheck 的候选类别映射成 gxcore SymbolRole。
+func stdKindRole(kind string) int {
+	switch kind {
+	case "function", "method":
+		return int(gxcore.RoleFunction)
+	case "type":
+		return int(gxcore.RoleType)
+	case "constant":
+		return int(gxcore.RoleEnum)
+	default:
+		return int(gxcore.RoleVariable)
+	}
 }
 
 // SignatureAt 按 (uri, line, byteCol) 在实参位置给出被调函数签名（§10.17）。
