@@ -71,6 +71,26 @@
         <lang.braceMatcher language="RemotePSI" implementationClass="dev.remotepsi.psi.RemoteBraceMatcher"/>
         <!-- 编辑器括号匹配按 token 的语言（GX_* → GoX）解析配对器，必须给 GoX 也注册一份 -->
         <lang.braceMatcher language="GoX" implementationClass="io.gox.idea.lang.GoxBraceMatcher"/>
+        <!-- 注释切换：Ctrl+/ 行注释、Ctrl+Shift+/ 块注释（GoX 降级树与 RemotePSI 原生树双路径） -->
+        <lang.commenter language="GoX" implementationClass="io.gox.idea.lang.GoxCommenter"/>
+        <lang.commenter language="RemotePSI" implementationClass="io.gox.idea.lang.GoxCommenter"/>
+        <!-- 行间标记：函数/方法声明行 gutter「去引用」图标（slow pass 后台走 JNI findUsages） -->
+        <codeInsight.lineMarkerProvider language="RemotePSI" implementationClass="io.gox.idea.marker.GxLineMarkerProvider"/>
+        <codeInsight.lineMarkerProvider language="GoX" implementationClass="io.gox.idea.marker.GxLineMarkerProvider"/>
+        <!-- 参数名内联提示：调用处实参前显示 `<参数名>: `（同文件声明词法解析，零 JNI） -->
+        <codeInsight.inlayHints language="RemotePSI" implementationClass="io.gox.idea.hints.GxParameterNameHintsProvider"/>
+        <codeInsight.inlayHints language="GoX" implementationClass="io.gox.idea.hints.GxParameterNameHintsProvider"/>
+        <!-- surround-with：Ctrl+Alt+T 包围选中（{} / if / for / ()），Document 级插入 -->
+        <lang.surroundDescriptor language="RemotePSI" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
+        <lang.surroundDescriptor language="GoX" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
+        <!-- 意图（Alt+Enter）：gox fmt 一键格式化；std 包限定符一键补 import。
+             2026.2 的 IntentionActionBean.className 是 @Tag 子元素（非属性），必须嵌套写法 -->
+        <intentionAction>
+            <className>io.gox.idea.intention.GxFormatIntention</className>
+        </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxAddImportIntention</className>
+        </intentionAction>
         <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->
         <colorSettingsPage implementation="io.gox.idea.lang.GoxColorSettingsPage"/>

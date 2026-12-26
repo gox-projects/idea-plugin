@@ -1,0 +1,224 @@
+// GoX 源码轻量扫描器：基于 GoxLexer 的纯词法 token 流上做结构识别。
+//
+// 服务两类编辑特性（均为 IDE 层纯本地行为，不依赖 JNI 语义）：
+//  - 参数名 inlay hints：函数声明参数名 → 调用处实参位置提示；
+//  - line markers：函数声明 → 引用跳转 gutter（decl 定位）。
+//
+// 纯函数、零平台依赖：可直接在单测中以纯文本驱动（GoxLexer 本身不触碰平台 API）。
+package io.gox.idea.editing
+
+import com.intellij.psi.TokenType
+import com.intellij.psi.tree.IElementType
+import io.gox.idea.lang.GoxLexer
+import io.gox.idea.lang.GoxSyntaxHighlighter
+
+object GxSourceScanner {
+
+    data class Tok(val type: IElementType, val start: Int, val end: Int) {
+        fun text(s: CharSequence): String = s.substring(start, end).toString()
+
+        /** 空白与注释：结构识别时一律跳过。 */
+        fun isIgnorable(): Boolean =
+            type == TokenType.WHITE_SPACE || type == GoxSyntaxHighlighter.LINE_COMMENT ||
+                type == GoxSyntaxHighlighter.BLOCK_COMMENT
+
+        /** 标识符形态的 token（名字/参数名/实参起点判定用）。 */
+        fun isIdentLike(s: CharSequence): Boolean =
+            start < end && (s[start].isLetter() || s[start] == '_')
+    }
+
+    /** 一个具名函数/方法声明的结构切片。 */
+    data class FuncDecl(
+        val nameOffset: Int,
+        val name: String,
+        val parenOpen: Int,
+        val parenClose: Int,
+        /** 参数名列表；含未命名参数（如变参 ...T）时为空列表（本声明不产生参数提示）。 */
+        val params: List<String>,
+    )
+
+    fun lex(text: CharSequence): List<Tok> {
+        val lexer = GoxLexer()
+        lexer.start(text, 0, text.length, 0)
+        val out = ArrayList<Tok>()
+        while (lexer.tokenType != null) {
+            out.add(Tok(lexer.tokenType!!, lexer.tokenStart, lexer.tokenEnd))
+            lexer.advance()
+        }
+        return out
+    }
+
+    private fun nonWs(tokens: List<Tok>, from: Int): Tok? {
+        var i = from
+        while (i < tokens.size && tokens[i].isIgnorable()) i++
+        return if (i < tokens.size) tokens[i] else null
+    }
+
+    /** 左/右括号判定（PAREN token，每个括号一个 token）。 */
+    private fun Tok.isOpenParen(s: CharSequence): Boolean =
+        type == GoxSyntaxHighlighter.PAREN && text(s) == "("
+
+    private fun Tok.isCloseParen(s: CharSequence): Boolean =
+        type == GoxSyntaxHighlighter.PAREN && text(s) == ")"
+
+    /** tokens[from..to) 的括号深度（用于判断逗号是否顶层）。 */
+    private fun depth(tokens: List<Tok>, s: CharSequence, from: Int, to: Int): Int {
+        var d = 0
+        for (k in from until to) {
+            if (tokens[k].isOpenParen(s)) d++
+            if (tokens[k].isCloseParen(s)) d--
+        }
+        return d
+    }
+
+    /** 从 index at（含）开始匹配与 at 处 '(' 配对的 ')' 的 token 下标；找不到返回 -1。 */
+    private fun matchingClose(tokens: List<Tok>, s: CharSequence, at: Int): Int {
+        var d = 0
+        var k = at
+        while (k < tokens.size) {
+            if (tokens[k].isOpenParen(s)) d++
+            if (tokens[k].isCloseParen(s)) {
+                d--
+                if (d == 0) return k
+            }
+            k++
+        }
+        return -1
+    }
+
+    /**
+     * 扫描全部具名函数/方法声明：
+     *   func Name(...)           —— 顶层/局部函数
+     *   pub func Name(...)
+     *   func (r T) Name(...)     —— 方法（receiver 括号跳过）
+     * 匿名函数 func(){} 不产出。参数名逐段解析：每段（顶层逗号分隔）首个
+     * 标识符 token 为参数名；任一段无名（变参/纯类型）则 params 为空。
+     */
+    fun funcDeclarations(text: CharSequence): List<FuncDecl> {
+        val tokens = lex(text)
+        val out = ArrayList<FuncDecl>()
+        var i = 0
+        while (i < tokens.size) {
+            if (tokens[i].type != GoxSyntaxHighlighter.FUNCTION_KEYWORD) { i++; continue }
+            val afterFunc = nonWs(tokens, i + 1) ?: break
+            var nameTok: Tok? = null
+            var openTok: Tok? = null
+            if (afterFunc.isOpenParen(text)) {
+                // 方法 receiver：func (r T) Name(...) —— 跳过 receiver 括号后取名字
+                val close = matchingClose(tokens, text, i + 1)
+                if (close < 0) { i++; continue }
+                val name = nonWs(tokens, close + 1) ?: break
+                if (!name.isIdentLike(text)) { i++; continue }
+                nameTok = name
+                openTok = nonWs(tokens, tokens.indexOf(name) + 1)
+            } else {
+                if (!afterFunc.isIdentLike(text)) { i++; continue }
+                nameTok = afterFunc
+                openTok = nonWs(tokens, tokens.indexOf(afterFunc) + 1)
+            }
+            val open = openTok ?: break
+            if (!open.isOpenParen(text)) { i++; continue }
+            val closeIdx = matchingClose(tokens, text, tokens.indexOf(open))
+            if (closeIdx < 0) { i++; continue }
+            out.add(
+                FuncDecl(
+                    nameOffset = nameTok!!.start,
+                    name = nameTok.text(text),
+                    parenOpen = open.start,
+                    parenClose = tokens[closeIdx].start,
+                    params = paramNames(text, tokens, tokens.indexOf(open) + 1, closeIdx),
+                )
+            )
+            i = closeIdx
+        }
+        return out
+    }
+
+    /** tokens[from, closeIdx) 区间按顶层逗号切段；每段首个标识符为参数名。 */
+    private fun paramNames(text: CharSequence, tokens: List<Tok>, from: Int, closeIdx: Int): List<String> {
+        val names = ArrayList<String>()
+        var segStart = from
+        var ok = true
+        var i = from
+        fun flush(end: Int) {
+            if (!ok) { segStart = end + 1; return }
+            var p = segStart
+            while (p < end && tokens[p].isIgnorable()) p++
+            if (p < end && tokens[p].isIdentLike(text)) names.add(tokens[p].text(text)) else ok = false
+            segStart = end + 1
+        }
+        while (i < closeIdx) {
+            val tk = tokens[i]
+            if (tk.type == GoxSyntaxHighlighter.OPERATOR && tk.text(text) == "," && depth(tokens, text, from, i) == 0) {
+                flush(i)
+            }
+            i++
+        }
+        flush(closeIdx - 1)
+        return if (ok) names else emptyList()
+    }
+
+    /**
+     * 参数名提示：每个具名声明（params 非空）的调用处，按实参位置给出 `<param>: ` 提示。
+     * 返回 (提示插入 offset —— 实参首个非空白字符, 提示文本)；同 offset 去重。
+     * 标准库/未声明 callee 不提示（无参数名来源，避免猜测）。
+     */
+    fun parameterHints(text: CharSequence): List<Pair<Int, String>> {
+        val tokens = lex(text)
+        val decls = funcDeclarations(text).associateBy { it.name }
+        if (decls.isEmpty()) return emptyList()
+        val out = LinkedHashMap<Int, String>()
+        var i = 0
+        while (i < tokens.size) {
+            val t = tokens[i]
+            val isNameToken = t.type == GoxSyntaxHighlighter.IDENTIFIER || t.type == GoxSyntaxHighlighter.FUNCTION_CALL
+            if (!isNameToken) { i++; continue }
+            val open = nonWs(tokens, i + 1) ?: break
+            if (!open.isOpenParen(text)) { i++; continue }
+            val decl = decls[t.text(text)]
+            if (decl == null || decl.params.isEmpty()) { i++; continue }
+            val closeIdx = matchingClose(tokens, text, tokens.indexOf(open))
+            if (closeIdx < 0) { i++; continue }
+            // 实参切段：跳过空实参（调用未写完时 args 少于 params 属正常，只提示已出现的）
+            var argIdx = 0
+            var segStart = tokens.indexOf(open) + 1
+            var j = segStart
+            var hasArg = false
+            while (j < closeIdx) {
+                val tk = tokens[j]
+                if (tk.isIgnorable()) { j++; continue }
+                val topLevelComma = tk.type == GoxSyntaxHighlighter.OPERATOR &&
+                    tk.text(text) == "," && depth(tokens, text, tokens.indexOf(open) + 1, j) == 0
+                if (topLevelComma) {
+                    emitArg(out, tokens, text, segStart, j, decl, argIdx)
+                    argIdx++
+                    segStart = j + 1
+                    hasArg = false
+                } else {
+                    hasArg = true
+                }
+                j++
+            }
+            if (hasArg) emitArg(out, tokens, text, segStart, closeIdx, decl, argIdx)
+            i++ // 继续扫：实参内可能嵌套更多调用（add(1, add(2, 3)) 两层都要提示）
+        }
+        return out.map { (off, label) -> off to label }
+    }
+
+    private fun emitArg(
+        out: LinkedHashMap<Int, String>,
+        tokens: List<Tok>,
+        text: CharSequence,
+        segStart: Int,
+        segEnd: Int,
+        decl: FuncDecl,
+        argIdx: Int,
+    ) {
+        if (argIdx >= decl.params.size) return
+        var p = segStart
+        while (p < segEnd && tokens[p].isIgnorable()) p++
+        if (p >= segEnd) return // 空实参（调用未写完）
+        val label = decl.params[argIdx] + ": "
+        out.putIfAbsent(tokens[p].start, label)
+    }
+}
