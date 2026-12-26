@@ -82,6 +82,11 @@ class GoxRegistrationTest : BasePlatformTestCase() {
             plugin.contains("<spellchecker.support language=\"GoX\" implementationClass=\"io.gox.idea.spell.GxSpellcheckingStrategy\""))
         assertTrue("必须为 RemotePSI 注册 spellchecker.support",
             plugin.contains("<spellchecker.support language=\"RemotePSI\" implementationClass=\"io.gox.idea.spell.GxSpellcheckingStrategy\""))
+        // 标识符检查的语言专属词兜底词典 + 项目词典生成入口
+        assertTrue("必须注册捆绑词典 provider（标识符检查的语言词兜底）",
+            plugin.contains("spellchecker.bundledDictionaryProvider implementation=\"io.gox.idea.spell.GxBundledDictionaryProvider\""))
+        assertTrue("必须注册词典生成 action",
+            plugin.contains("io.gox.generateDictionaries") && plugin.contains("GxSpellCheckerGenerateDictionariesAction"))
     }
 
     /**

@@ -83,10 +83,12 @@
         <!-- surround-with：Ctrl+Alt+T 包围选中（{} / if / for / ()），Document 级插入 -->
         <lang.surroundDescriptor language="RemotePSI" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
         <lang.surroundDescriptor language="GoX" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
-        <!-- 拼写检查：注释与字符串内容按自然语言查词典（标识符/关键字跳过，避免
-             fmt/println/pub 等代码词持续误报）；GoX 降级树与 RemotePSI 原生树双路径 -->
+        <!-- 拼写检查：注释/字符串/标识符（camelCase 拆词）按词典检查；转义与模板插值
+             感知；语言词由词表+gx.dic 捆绑词典兜底。GoX 降级树与 RemotePSI 原生树双路径 -->
         <spellchecker.support language="GoX" implementationClass="io.gox.idea.spell.GxSpellcheckingStrategy"/>
         <spellchecker.support language="RemotePSI" implementationClass="io.gox.idea.spell.GxSpellcheckingStrategy"/>
+        <!-- GX 捆绑词典：标识符拼写检查的语言专属词兜底（fmt/println/gxui…） -->
+        <spellchecker.bundledDictionaryProvider implementation="io.gox.idea.spell.GxBundledDictionaryProvider"/>
         <!-- 意图（Alt+Enter）：gox fmt 一键格式化；std 包限定符一键补 import。
              2026.2 的 IntentionActionBean.className 是 @Tag 子元素（非属性），必须嵌套写法 -->
         <intentionAction>
@@ -127,6 +129,12 @@
                 text="Rename Symbol (GoX)" description="Rename a GoX symbol and all its references">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift R"/>
+        </action>
+        <!-- 拼写检查项目词典生成（对齐 intellij-rust 的 Generate Rust Dictionaries） -->
+        <action id="io.gox.generateDictionaries" class="io.gox.idea.spell.GxSpellCheckerGenerateDictionariesAction"
+                text="Generate GoX Spellchecker Dictionaries"
+                description="Scan .gx sources and generate a project spellchecker dictionary">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
     </actions>
 </idea-plugin>

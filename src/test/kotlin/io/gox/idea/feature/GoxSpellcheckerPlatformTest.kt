@@ -118,18 +118,23 @@ func main() {
         assertTrue("string words should include typo 'wrold'", "wrold" in words)
     }
 
-    fun testFallbackIdentifiersAndKeywordsSkipped() {
+    fun testFallbackIdentifiersCheckedAndKeywordsSkipped() {
         val file = openFallback()
         val func = leafAt(file, "func main")
         val tok = strategy.getTokenizer(func)
         assertTrue("keyword leaf must not be spellchecked", tok === SpellcheckingStrategy.EMPTY_TOKENIZER)
         assertTrue("keyword must yield no chunks", chunksOf(func, tok).isEmpty())
 
-        // "package main" 在文件头，第一个 "main" 命中 package 子句的名字——同样必须跳过
+        // "package main" 在文件头，第一个 "main" 命中 package 子句的名字——
+        // 对齐 intellij-rust：标识符按 camelCase/snake_case 拆词检查
         val mainLeaf = file.findElementAt(file.text.indexOf("main"))!!
+        assertEquals(
+            "identifier leaf must be checked with IdentifierSplitter",
+            io.gox.idea.spell.GxIdentifierTokenizer, strategy.getTokenizer(mainLeaf),
+        )
         assertTrue(
-            "identifier leaf must not be spellchecked",
-            strategy.getTokenizer(mainLeaf) === SpellcheckingStrategy.EMPTY_TOKENIZER,
+            "identifier words must come from IdentifierSplitter",
+            wordsOf(mainLeaf, strategy.getTokenizer(mainLeaf)).contains("main"),
         )
     }
 
@@ -174,12 +179,12 @@ func main() {
         assertTrue("native string words should include typo 'wrold'", "wrold" in words)
     }
 
-    fun testNativeIdentifierSkipped() {
+    fun testNativeIdentifierChecked() {
         val file = openNative()
         val mainLeaf = file.findElementAt(file.text.indexOf("func main") + "func ".length)!!
-        assertTrue(
-            "native identifier leaf must not be spellchecked",
-            strategy.getTokenizer(mainLeaf) === SpellcheckingStrategy.EMPTY_TOKENIZER,
+        assertEquals(
+            "native identifier leaf must be checked (intellij-rust aligned)",
+            io.gox.idea.spell.GxIdentifierTokenizer, strategy.getTokenizer(mainLeaf),
         )
     }
 
