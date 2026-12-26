@@ -221,4 +221,131 @@ object GxSourceScanner {
         val label = decl.params[argIdx] + ": "
         out.putIfAbsent(tokens[p].start, label)
     }
+
+    /**
+     * 类型 hints：`let x = <字面量>` / `var x = <字面量>` / `x := <字面量>`
+     * 在变量名后提示推断类型（`x: string`）。
+     * 只对【字面量初始化】提示——纯词法可零猜测推断；调用/标识符初始化不提示。
+     * 已有显式类型注解（let x string = ...）不提示。
+     */
+    fun literalTypeHints(text: CharSequence): List<Pair<Int, String>> {
+        val tokens = lex(text)
+        val out = LinkedHashMap<Int, String>()
+        var i = 0
+        while (i < tokens.size) {
+            val t = tokens[i]
+            if (t.type != GoxSyntaxHighlighter.IDENTIFIER) { i++; continue }
+            val prev = nonWsBefore(tokens, i) ?: run { i++; continue }
+            val declKw = prev.type == GoxSyntaxHighlighter.KEYWORD &&
+                (prev.text(text) == "let" || prev.text(text) == "var")
+            // 短声明 `x := v`：名字之后的第一个 token 是 ':'
+            val next = nonWs(tokens, i + 1)
+            val shortDecl = next != null && next.type == GoxSyntaxHighlighter.OPERATOR && next.text(text) == ":"
+            if (!declKw && !shortDecl) { i++; continue }
+
+            // 名字之后找 '='：途中 ':'（短声明 :=）跳过；显式类型注解则放弃
+            var j = i + 1
+            var annotated = false
+            while (j < tokens.size) {
+                val tk = tokens[j]
+                if (tk.isIgnorable()) { j++; continue }
+                if (tk.type == GoxSyntaxHighlighter.OPERATOR && tk.text(text) == "=") break
+                if (tk.type == GoxSyntaxHighlighter.OPERATOR && tk.text(text) == ":") { j++; continue }
+                if (tk.type in EXPLICIT_TYPE_TOKENS) { annotated = true; break }
+                break // 其他 token（非 =）：不是声明初始化形态
+            }
+            if (annotated || j >= tokens.size) { i++; continue }
+
+            // '=' 之后跳过空白取初始值 token
+            var v = j + 1
+            while (v < tokens.size && tokens[v].isIgnorable()) v++
+            val ty = inferLiteral(tokens, text, v)
+            if (ty != null) out.putIfAbsent(t.end, ": $ty")
+            i++
+        }
+        return out.map { (off, label) -> off to label }
+    }
+
+    private val EXPLICIT_TYPE_TOKENS: Set<IElementType> = setOf(
+        GoxSyntaxHighlighter.BUILTIN_TYPE, GoxSyntaxHighlighter.TYPE_NAME,
+        GoxSyntaxHighlighter.TYPE_KEYWORD, GoxSyntaxHighlighter.IDENTIFIER,
+    )
+
+    private fun nonWsBefore(tokens: List<Tok>, index: Int): Tok? {
+        var i = index - 1
+        while (i >= 0 && tokens[i].isIgnorable()) i--
+        return if (i >= 0) tokens[i] else null
+    }
+
+    /** 从 valueIdx 起的字面量类型推断：STRING/NUMBER/CONSTANT(true|false)，带符号也认。 */
+    private fun inferLiteral(tokens: List<Tok>, text: CharSequence, fromIdx: Int): String? {
+        var idx = fromIdx
+        while (idx < tokens.size && tokens[idx].isIgnorable()) idx++
+        if (idx >= tokens.size) return null
+        var t = tokens[idx]
+        if (t.type == GoxSyntaxHighlighter.OPERATOR && (t.text(text) == "-" || t.text(text) == "+")) {
+            idx++
+            while (idx < tokens.size && tokens[idx].isIgnorable()) idx++
+            t = tokens.getOrNull(idx) ?: return null
+        }
+        return when {
+            t.type == GoxSyntaxHighlighter.STRING -> "string"
+            t.type == GoxSyntaxHighlighter.NUMBER -> {
+                val s = t.text(text)
+                if (s.any { it == '.' || it == 'e' || it == 'E' }) "float64" else "int"
+            }
+            t.type == GoxSyntaxHighlighter.CONSTANT -> if (t.text(text) == "nil") null else "bool"
+            else -> null
+        }
+    }
+
+    /**
+     * 递归调用检测：返回 [decl] 函数体内对自身名字的调用（`name(`）的 offset 列表。
+     * 纯词法启发式：体内与参数同名的标识符可能被误判（保守方向——多标一个
+     * 递归图标无害），跨文件/闭包重绑定不追踪。
+     */
+    fun recursiveCalls(text: CharSequence, decl: FuncDecl): List<Int> {
+        val tokens = lex(text)
+        val openIdx = tokens.indexOfFirst { it.start == decl.parenOpen }
+        if (openIdx < 0) return emptyList()
+        val closeIdx = matchingClose(tokens, text, openIdx)
+        if (closeIdx < 0) return emptyList()
+        // 函数体：parenClose 之后（可能隔着返回类型）第一个 '{' 到配对 '}'
+        var bodyOpen = -1
+        var i = closeIdx + 1
+        while (i < tokens.size) {
+            val t = tokens[i]
+            if (t.isIgnorable()) { i++; continue }
+            if (t.type == GoxSyntaxHighlighter.BRACE && t.text(text) == "{") { bodyOpen = i; break }
+            // 下一个声明开始仍未找到体（非法/畸形代码）——放弃
+            if (t.type == GoxSyntaxHighlighter.FUNCTION_KEYWORD) break
+            i++
+        }
+        if (bodyOpen < 0) return emptyList()
+        var d = 0
+        var bodyClose = -1
+        var k = bodyOpen
+        while (k < tokens.size) {
+            val t = tokens[k]
+            if (t.type == GoxSyntaxHighlighter.BRACE) {
+                if (t.text(text) == "{") d++
+                else { d--; if (d == 0) { bodyClose = k; break } }
+            }
+            k++
+        }
+        if (bodyClose < 0) return emptyList()
+
+        val out = ArrayList<Int>()
+        var j = bodyOpen + 1
+        while (j < bodyClose) {
+            val t = tokens[j]
+            val isNameToken = t.type == GoxSyntaxHighlighter.IDENTIFIER || t.type == GoxSyntaxHighlighter.FUNCTION_CALL
+            if (isNameToken && t.text(text) == decl.name) {
+                val next = nonWs(tokens, j + 1)
+                if (next != null && next.isOpenParen(text)) out.add(t.start)
+            }
+            j++
+        }
+        return out
+    }
 }

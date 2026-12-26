@@ -89,6 +89,23 @@ class GoxRegistrationTest : BasePlatformTestCase() {
             plugin.contains("io.gox.generateDictionaries") && plugin.contains("GxSpellCheckerGenerateDictionariesAction"))
     }
 
+    fun `test new ide enhancements registered`() {
+        val plugin = javaClass.classLoader.getResourceAsStream("META-INF/plugin.xml")
+            ?.bufferedReader()?.readText()
+            ?: throw AssertionError("plugin.xml not found on test classpath")
+        // 类型 hints（字面量推断）双语言注册
+        for (lang in listOf("GoX", "RemotePSI")) {
+            assertTrue("必须为 $lang 注册 GxTypeHintsProvider",
+                plugin.contains("<codeInsight.inlayHints language=\"$lang\" implementationClass=\"io.gox.idea.hints.GxTypeHintsProvider\""))
+        }
+        // 4 个新意图全部注册（className 是 @Tag 子元素，嵌套注册形态）
+        for (cls in listOf(
+            "GxTogglePubIntention", "GxLetToVarIntention", "GxVarToLetIntention", "GxRemoveUnusedImportIntention",
+        )) {
+            assertTrue("必须注册意图 $cls", plugin.contains("<className>io.gox.idea.intention.$cls</className>"))
+        }
+    }
+
     /**
      * 回归：未配置 gxserver（默认）时，.gx 文件必须仍能建出 PSI 视图。
      *

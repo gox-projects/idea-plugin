@@ -26,7 +26,10 @@ class GxSurroundDescriptor : SurroundDescriptor {
     }
 
     override fun getSurrounders(): Array<Surrounder> =
-        arrayOf(GxBracesSurrounder(), GxIfSurrounder(), GxForSurrounder(), GxParenSurrounder())
+        arrayOf(
+            GxBracesSurrounder(), GxIfSurrounder(), GxForSurrounder(), GxParenSurrounder(),
+            GxNotSurrounder(), GxStringLiteralSurrounder(), GxTemplateSurrounder(), GxIfErrSurrounder(),
+        )
 
     /** 非 exclusive：与其它语言的 descriptor 共存，平台合并候选。 */
     override fun isExclusive(): Boolean = false
@@ -93,3 +96,34 @@ class GxParenSurrounder : GxDocumentSurrounder(
     "Surround with ( )",
     "(", ")",
 )
+
+/** 取反包围：`!(...)`——先括号再感叹号，光标落在内容上。 */
+class GxNotSurrounder : GxDocumentSurrounder(
+    "Surround with !(...)",
+    "!(", ")",
+)
+
+/** 双引号字符串包围：选中内容变成字符串字面量（不转义内部引号——交给格式化/人工）。 */
+class GxStringLiteralSurrounder : GxDocumentSurrounder(
+    "Surround with \" \"",
+    "\"", "\"",
+)
+
+/** 反引号模板串包围：选中内容变成模板串（可含 ${} 插值）。 */
+class GxTemplateSurrounder : GxDocumentSurrounder(
+    "Surround with ` ` (template)",
+    "`", "`",
+)
+
+/**
+ * Go 错误检查惯用法包围：`if err != nil {` / `}`，光标落在 err 占位处。
+ * 对齐 intellij-rust 的惯用法 surrounder 形态（如 match/loop）。
+ */
+class GxIfErrSurrounder : GxDocumentSurrounder(
+    "Surround with if err != nil { ... }",
+    "if err != nil {\n", "\n}",
+) {
+    override fun placeCaret(editor: Editor, start: Int, end: Int, prefixLen: Int, suffixLen: Int) {
+        editor.caretModel.moveToOffset(start + "if ".length)
+    }
+}

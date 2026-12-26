@@ -80,6 +80,8 @@
         <!-- 参数名内联提示：调用处实参前显示 `<参数名>: `（同文件声明词法解析，零 JNI） -->
         <codeInsight.inlayHints language="RemotePSI" implementationClass="io.gox.idea.hints.GxParameterNameHintsProvider"/>
         <codeInsight.inlayHints language="GoX" implementationClass="io.gox.idea.hints.GxParameterNameHintsProvider"/>
+        <codeInsight.inlayHints language="RemotePSI" implementationClass="io.gox.idea.hints.GxTypeHintsProvider"/>
+        <codeInsight.inlayHints language="GoX" implementationClass="io.gox.idea.hints.GxTypeHintsProvider"/>
         <!-- surround-with：Ctrl+Alt+T 包围选中（{} / if / for / ()），Document 级插入 -->
         <lang.surroundDescriptor language="RemotePSI" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
         <lang.surroundDescriptor language="GoX" implementationClass="io.gox.idea.surround.GxSurroundDescriptor"/>
@@ -96,6 +98,18 @@
         </intentionAction>
         <intentionAction>
             <className>io.gox.idea.intention.GxAddImportIntention</className>
+        </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxTogglePubIntention</className>
+        </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxLetToVarIntention</className>
+        </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxVarToLetIntention</className>
+        </intentionAction>
+        <intentionAction>
+            <className>io.gox.idea.intention.GxRemoveUnusedImportIntention</className>
         </intentionAction>
         <renamePsiElementProcessor implementation="dev.remotepsi.psi.RemoteRenameProcessor"/>
         <!-- 语义高亮配色设置页：函数/类型/枚举/括号分类可在 Color Scheme 中调整 -->

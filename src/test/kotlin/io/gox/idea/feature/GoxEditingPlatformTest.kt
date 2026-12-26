@@ -6,19 +6,36 @@
 // 引用）走生产 JNI findUsages。
 package io.gox.idea.feature
 
+import com.intellij.codeInsight.daemon.LineMarkerInfo
+import com.intellij.codeInsight.hints.ChangeListener
+import com.intellij.codeInsight.hints.InlayHintsSink
+import com.intellij.codeInsight.hints.presentation.InlayPresentation
+import com.intellij.codeInsight.hints.presentation.RootInlayPresentation
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.gox.idea.editing.GxSourceScanner
+import io.gox.idea.hints.GxParameterNameHintsProvider
+import io.gox.idea.hints.GxTypeHintsProvider
 import io.gox.idea.intention.GxAddImportIntention
 import io.gox.idea.intention.GxFormatIntention
+import io.gox.idea.intention.GxLetToVarIntention
+import io.gox.idea.intention.GxRemoveUnusedImportIntention
+import io.gox.idea.intention.GxTogglePubIntention
+import io.gox.idea.intention.GxVarToLetIntention
 import io.gox.idea.lang.GoxCommenter
 import io.gox.idea.marker.GxLineMarkerProvider
 import io.gox.idea.surround.GxBracesSurrounder
 import io.gox.idea.surround.GxForSurrounder
+import io.gox.idea.surround.GxIfErrSurrounder
 import io.gox.idea.surround.GxIfSurrounder
+import io.gox.idea.surround.GxNotSurrounder
 import io.gox.idea.surround.GxParenSurrounder
+import io.gox.idea.surround.GxStringLiteralSurrounder
 import io.gox.idea.surround.GxSurroundDescriptor
+import io.gox.idea.surround.GxTemplateSurrounder
 import io.gox.idea.nativebridge.GxNativeBridge
+import javax.swing.JCheckBox
 
 class GoxEditingPlatformTest : BasePlatformTestCase() {
 
@@ -163,9 +180,9 @@ class GoxEditingPlatformTest : BasePlatformTestCase() {
 
     // ---- surround-with：Ctrl+Alt+T 包围选中（Document 级插入）----
 
-    fun testSurroundDescriptorExposesFourSurrounders() {
+    fun testSurroundDescriptorExposesSurrounders() {
         val desc = GxSurroundDescriptor()
-        assertEquals(4, desc.surrounders.size)
+        assertEquals(8, desc.surrounders.size)
         assertFalse("should not be exclusive", desc.isExclusive)
     }
 
@@ -196,5 +213,278 @@ class GoxEditingPlatformTest : BasePlatformTestCase() {
         myFixture.editor.selectionModel.setSelection(0, 6)
         GxParenSurrounder().surroundElements(project, myFixture.editor, arrayOf(myFixture.file))
         assertEquals("(x := 1)\n", myFixture.getDocument(myFixture.file).text)
+    }
+
+    // ---- inlay hints：类型提示（字面量推断，GxSourceScanner.literalTypeHints）----
+
+    fun testLiteralTypeHintsForLetVarAndShortDecl() {
+        val src = "func demo() {\n\tlet name = \"gox\"\n\tvar count = 42\n\tsum := 1.5\n\tok := true\n}\n"
+        val hints = GxSourceScanner.literalTypeHints(src)
+        assertEquals("4 literal-initialized decls → 4 hints", 4, hints.size)
+        val byName = hints.associate { (off, label) -> src.substring(off - 1, off) to label }
+        // 每个提示都落在变量名末尾（下一字符是空白或 =）
+        assertTrue("hint offsets must sit at identifier ends", hints.all { (off, _) -> src[off] == ' ' || src[off] == '=' || src[off] == '\t' })
+        val labels = hints.map { it.second }.toSet()
+        assertEquals(setOf(": string", ": int", ": float64", ": bool"), labels)
+        // 精确位置：name 的提示在 "name" 之后
+        assertEquals(src.indexOf("name") + "name".length, hints.first { it.second == ": string" }.first)
+    }
+
+    fun testLiteralTypeHintsSkipCallNilAnnotatedAndNonDecl() {
+        val src = "func demo() {\n\tlet x = compute()\n\tlet y = nil\n\tlet z string = \"a\"\n\tw := v\n\tif x == 1 {\n\t}\n}\n"
+        assertTrue("non-literal / annotated / comparison must not hint", GxSourceScanner.literalTypeHints(src).isEmpty())
+    }
+
+    fun testTypeHintsProviderSettingsToggleSilencesCollector() {
+        val src = "func demo() {\n\tlet name = \"gox\"\n}\n"
+        val file = myFixture.configureByText("a.gx", src)
+        val provider = GxTypeHintsProvider()
+        val settings = provider.createSettings()
+        assertTrue("type hints default on", settings.showLiteralTypes)
+        val sink = RecordingInlaySink()
+
+        val onCollector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        sink.inline.clear()
+        onCollector.collect(file, myFixture.editor, sink)
+        assertEquals("enabled → 1 hint", 1, sink.inline.size)
+        assertEquals(": string", sink.inline.single().second)
+
+        settings.showLiteralTypes = false
+        val offCollector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        sink.inline.clear()
+        offCollector.collect(file, myFixture.editor, sink)
+        assertEquals("disabled → no hints", 0, sink.inline.size)
+    }
+
+    fun testParameterHintsProviderSettingsToggleSilencesCollector() {
+        val src = "func greet(name string) {\n}\n\nfunc demo() {\n\tgreet(\"hi\")\n}\n"
+        val file = myFixture.configureByText("a.gx", src)
+        val provider = GxParameterNameHintsProvider()
+        val settings = provider.createSettings()
+        assertTrue("param hints default on", settings.showParameterNames)
+        val sink = RecordingInlaySink()
+
+        val onCollector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        onCollector.collect(file, myFixture.editor, sink)
+        assertEquals("enabled → 1 param hint", 1, sink.inline.size)
+
+        settings.showParameterNames = false
+        val offCollector = provider.getCollectorFor(file, myFixture.editor, settings, sink)
+        sink.inline.clear()
+        offCollector.collect(file, myFixture.editor, sink)
+        assertEquals("disabled → no hints", 0, sink.inline.size)
+    }
+
+    fun testHintsSettingsPanelsExposeCheckboxes() {
+        val changeListener = object : ChangeListener {
+            override fun settingsChanged() {}
+        }
+        // 参数名 hints 面板：复选框驱动 settings
+        run {
+            val provider = GxParameterNameHintsProvider()
+            val settings = provider.createSettings()
+            val component = provider.createConfigurable(settings).createComponent(changeListener)
+            val cb = component as? JCheckBox ?: component.components.filterIsInstance<JCheckBox>().first()
+            cb.isSelected = false
+            cb.actionListeners.forEach { it.actionPerformed(null) }
+            assertFalse(settings.showParameterNames)
+        }
+        // 类型 hints 面板：同理
+        run {
+            val provider = GxTypeHintsProvider()
+            val settings = provider.createSettings()
+            val component = provider.createConfigurable(settings).createComponent(changeListener)
+            val cb = component as? JCheckBox ?: component.components.filterIsInstance<JCheckBox>().first()
+            cb.isSelected = false
+            cb.actionListeners.forEach { it.actionPerformed(null) }
+            assertFalse(settings.showLiteralTypes)
+        }
+    }
+
+    /** 测试用 InlayHintsSink：只记录 inline 提示 (offset, 文本)。 */
+    private class RecordingInlaySink : InlayHintsSink {
+        val inline = mutableListOf<Pair<Int, String>>()
+
+        override fun addInlineElement(
+            offset: Int,
+            relatesToPrecedingText: Boolean,
+            presentation: InlayPresentation,
+            placeAtTheEndOfLine: Boolean,
+        ) {
+            inline.add(offset to presentation.toString())
+        }
+
+        override fun addInlineElement(
+            offset: Int,
+            relatesToPrecedingText: Boolean,
+            presentation: InlayPresentation,
+        ) {
+            addInlineElement(offset, relatesToPrecedingText, presentation, false)
+        }
+
+        override fun addInlineElement(
+            offset: Int,
+            presentation: RootInlayPresentation<*>,
+            constraints: com.intellij.codeInsight.hints.HorizontalConstraints?,
+        ) {
+        }
+
+        override fun addBlockElement(
+            offset: Int,
+            relatesToPrecedingText: Boolean,
+            showAbove: Boolean,
+            priority: Int,
+            presentation: InlayPresentation,
+        ) {
+        }
+
+        override fun addBlockElement(
+            offset: Int,
+            showAbove: Boolean,
+            presentation: RootInlayPresentation<*>,
+            constraints: com.intellij.codeInsight.hints.BlockConstraints?,
+        ) {
+        }
+    }
+
+    // ---- intentions：pub 切换 / let↔var / 移除未用 import ----
+
+    fun testTogglePubIntentionAddsAndRemoves() {
+        val src = "func main() {\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("func") + 1)
+        val intention = GxTogglePubIntention()
+        assertTrue(intention.isAvailable(project, myFixture.editor, myFixture.file))
+        assertEquals("Add 'pub' modifier", intention.text)
+        myFixture.launchAction(intention)
+        assertEquals("pub func main() {\n}\n", myFixture.getDocument(myFixture.file).text)
+
+        // 移除方向：光标仍在声明行
+        val intention2 = GxTogglePubIntention()
+        assertTrue(intention2.isAvailable(project, myFixture.editor, myFixture.file))
+        assertEquals("Remove 'pub' modifier", intention2.text)
+        myFixture.launchAction(intention2)
+        assertEquals(src, myFixture.getDocument(myFixture.file).text)
+    }
+
+    fun testTogglePubIntentionNotAvailableOnNonDeclLine() {
+        val src = "func main() {\n\tx := 1\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("x := 1") + 1)
+        assertFalse(GxTogglePubIntention().isAvailable(project, myFixture.editor, myFixture.file))
+    }
+
+    fun testLetToVarAndBack() {
+        val src = "func main() {\n\tlet x = 1\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("let") + 1)
+        val toVar = GxLetToVarIntention()
+        assertTrue(toVar.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(toVar)
+        assertEquals("func main() {\n\tvar x = 1\n}\n", myFixture.getDocument(myFixture.file).text)
+
+        val toLet = GxVarToLetIntention()
+        assertTrue(toLet.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(toLet)
+        assertEquals(src, myFixture.getDocument(myFixture.file).text)
+    }
+
+    fun testKeywordSwapIntentionOnlyOnKeyword() {
+        val src = "func main() {\n\tlets := 1\n}\n"
+        myFixture.configureByText("a.gx", src)
+        // "lets" 不是 let 关键字（词边界完整匹配失败）
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("lets") + 1)
+        assertFalse(GxLetToVarIntention().isAvailable(project, myFixture.editor, myFixture.file))
+    }
+
+    fun testRemoveUnusedImportIntention() {
+        val src = "package main\n\nimport \"fmt\"\n\nfunc main() {\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("\"fmt\"") + 1)
+        val intention = GxRemoveUnusedImportIntention()
+        assertTrue("unused import → intention available", intention.isAvailable(project, myFixture.editor, myFixture.file))
+        myFixture.launchAction(intention)
+        val after = myFixture.getDocument(myFixture.file).text
+        assertFalse("import line must be gone, got: $after", after.contains("import \"fmt\""))
+        assertTrue(after.contains("package main"))
+    }
+
+    fun testRemoveUnusedImportIntentionSkipsUsedImport() {
+        val src = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n"
+        myFixture.configureByText("a.gx", src)
+        myFixture.editor.caretModel.moveToOffset(src.indexOf("\"fmt\"") + 1)
+        assertFalse("used import must not be removable", GxRemoveUnusedImportIntention().isAvailable(project, myFixture.editor, myFixture.file))
+    }
+
+    // ---- surround-with：新增 4 种（!/字符串/模板/if err）----
+
+    fun testSurroundDescriptorExposesEightSurrounders() {
+        val desc = GxSurroundDescriptor()
+        assertEquals(8, desc.surrounders.size)
+    }
+
+    fun testSurroundWithNotStringTemplateIfErr() {
+        myFixture.configureByText("a.gx", "x := 1\n")
+        myFixture.editor.selectionModel.setSelection(0, 6)
+        GxNotSurrounder().surroundElements(project, myFixture.editor, arrayOf(myFixture.file))
+        assertEquals("!(x := 1)\n", myFixture.getDocument(myFixture.file).text)
+
+        myFixture.configureByText("a.gx", "x := 1\n")
+        myFixture.editor.selectionModel.setSelection(0, 6)
+        GxStringLiteralSurrounder().surroundElements(project, myFixture.editor, arrayOf(myFixture.file))
+        assertEquals("\"x := 1\"\n", myFixture.getDocument(myFixture.file).text)
+
+        myFixture.configureByText("a.gx", "x := 1\n")
+        myFixture.editor.selectionModel.setSelection(0, 6)
+        GxTemplateSurrounder().surroundElements(project, myFixture.editor, arrayOf(myFixture.file))
+        assertEquals("`x := 1`\n", myFixture.getDocument(myFixture.file).text)
+
+        myFixture.configureByText("a.gx", "x := 1\n")
+        myFixture.editor.selectionModel.setSelection(0, 6)
+        GxIfErrSurrounder().surroundElements(project, myFixture.editor, arrayOf(myFixture.file))
+        val text = myFixture.getDocument(myFixture.file).text
+        assertEquals("if err != nil {\nx := 1\n}\n", text)
+        assertEquals("caret should be at err placeholder", text.indexOf("err"), myFixture.editor.caretModel.offset)
+    }
+
+    // ---- line markers：递归函数标记（对齐 RsRecursiveCallLineMarkerProvider）----
+
+    fun testRecursiveCallDetectionLexical() {
+        val src = "func fact(n int) int {\n\tif n <= 1 {\n\t\treturn 1\n\t}\n\treturn n * fact(n - 1)\n}\n\nfunc demo() {\n\tfact(3)\n}\n"
+        val decls = GxSourceScanner.funcDeclarations(src)
+        val fact = decls.first { it.name == "fact" }
+        val calls = GxSourceScanner.recursiveCalls(src, fact)
+        assertEquals("one recursive call inside body", 1, calls.size)
+        assertEquals(src.indexOf("fact(n - 1)"), calls[0])
+        val demo = decls.first { it.name == "demo" }
+        assertTrue("calls to fact elsewhere are not recursion", GxSourceScanner.recursiveCalls(src, demo).isEmpty())
+    }
+
+    fun testRecursiveMarkerOnDeclarationLine() {
+        val src = "func fact(n int) int {\n\tif n <= 1 {\n\t\treturn 1\n\t}\n\treturn n * fact(n - 1)\n}\n\nfunc demo() {\n\tfact(3)\n}\n"
+        val file = myFixture.configureByText("r.gx", src)
+        val provider = GxLineMarkerProvider()
+
+        val fact = GxSourceScanner.funcDeclarations(src).first { it.name == "fact" }
+        val factAnchor = file.findElementAt(fact.nameOffset)!!
+        val markers = provider.buildMarkersForLine(factAnchor)
+        val rec = markers.firstOrNull { it.icon == AllIcons.Gutter.RecursiveMethod }
+        assertNotNull("recursive declaration must carry recursion marker", rec)
+
+        val demo = GxSourceScanner.funcDeclarations(src).first { it.name == "demo" }
+        val demoAnchor = file.findElementAt(demo.nameOffset)!!
+        assertTrue(
+            "non-recursive declaration must not carry recursion marker",
+            provider.buildMarkersForLine(demoAnchor).none { it.icon == AllIcons.Gutter.RecursiveMethod },
+        )
+    }
+
+    fun testRecursionMarkerIconAndRange() {
+        val src = "func fact(n int) int {\n\treturn fact(n - 1)\n}\n"
+        val file = myFixture.configureByText("r.gx", src)
+        val decl = GxSourceScanner.funcDeclarations(src).single()
+        val anchor = file.findElementAt(decl.nameOffset)!!
+        val marker = GxLineMarkerProvider().buildMarkersForLine(anchor).first { it.icon == AllIcons.Gutter.RecursiveMethod }
+        assertEquals("marker range must cover the declaration name", "fact", src.substring(marker.startOffset, marker.endOffset))
     }
 }

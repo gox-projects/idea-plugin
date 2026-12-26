@@ -37,25 +37,71 @@ class GxLineMarkerProvider : LineMarkerProvider {
         result: MutableCollection<in LineMarkerInfo<*>>,
     ) {
         for (el in elements) {
-            buildMarkerForLine(el)?.let { result.add(it) }
+            result.addAll(buildMarkersForLine(el))
         }
     }
 
-    /** 每行取一个候选元素：该行有函数/方法声明名时产出「去引用」标记（测试亦直接调用）。 */
-    fun buildMarkerForLine(el: PsiElement?): LineMarkerInfo<*>? {
-        if (el == null) return null
-        val file = el.containingFile ?: return null
-        if (file.virtualFile?.extension?.equals("gx", ignoreCase = true) != true) return null
-        if (!GxNativeBridge.available) return null
+    /** 每行取一个候选元素：函数/方法声明行产出「去引用」与「递归」两类标记（测试亦直接调用）。 */
+    fun buildMarkersForLine(el: PsiElement?): List<LineMarkerInfo<*>> {
+        if (el == null) return emptyList()
+        val file = el.containingFile ?: return emptyList()
+        if (file.virtualFile?.extension?.equals("gx", ignoreCase = true) != true) return emptyList()
         val text = file.viewProvider.document?.text ?: file.text
-        if (el.textRange == null) return null
+        if (el.textRange == null) return emptyList()
         val anchorLine = lineOf(text, el.textRange.startOffset)
         val decl = GxSourceScanner.funcDeclarations(text)
-            .firstOrNull { lineOf(text, it.nameOffset) == anchorLine } ?: return null
+            .firstOrNull { lineOf(text, it.nameOffset) == anchorLine } ?: return emptyList()
         // 锚点必须是叶子节点（平台 LineMarkerProvider 约定）：声明名叶子，
         // 而非 daemon 传入的行首元素（原生树里可能是复合节点）。
-        val nameLeaf = file.findElementAt(decl.nameOffset) ?: return null
-        return buildMarker(file, nameLeaf, decl)
+        val nameLeaf = file.findElementAt(decl.nameOffset) ?: return emptyList()
+        val out = ArrayList<LineMarkerInfo<*>>()
+        // 递归标记：纯词法检测，无 JNI 依赖（GxNativeBridge 不可用也产出）。
+        buildRecursionMarker(file, nameLeaf, decl)?.let { out.add(it) }
+        // 去引用标记：语义数据走生产 JNI 链路。
+        if (GxNativeBridge.available) {
+            buildMarker(file, nameLeaf, decl)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /** 兼容旧签名：单标记形态（首个）。 */
+    fun buildMarkerForLine(el: PsiElement?): LineMarkerInfo<*>? = buildMarkersForLine(el).firstOrNull()
+
+    /**
+     * 递归函数标记（对齐 intellij-rust 的递归 gutter 图标）：函数体内存在
+     * 自调用时在声明行放绿色箭头，点击跳到递归调用处（点击时刻实时解析）。
+     */
+    fun buildRecursionMarker(file: PsiFile, anchor: PsiElement, decl: GxSourceScanner.FuncDecl): LineMarkerInfo<*>? {
+        val calls = GxSourceScanner.recursiveCalls(file.text, decl)
+        if (calls.isEmpty()) return null
+        val tooltip = "Recursive call in ${decl.name}"
+        return LineMarkerInfo(
+            anchor,
+            TextRange(decl.nameOffset, decl.nameOffset + decl.name.length),
+            AllIcons.Gutter.RecursiveMethod,
+            { tooltip },
+            { e, _ -> navigateToOffsets(e, file, calls, "Recursive calls in ${decl.name}") },
+            GutterIconRenderer.Alignment.RIGHT,
+        )
+    }
+
+    /** 点击时刻按 offset 实时解析 PSI 元素并弹出导航。 */
+    private fun navigateToOffsets(e: java.awt.event.MouseEvent, file: PsiFile, offsets: List<Int>, title: String) {
+        val targets = offsets.mapNotNull { off ->
+            // 归一到标识符起点叶子（off 可能落在名字中间）
+            val text = file.text
+            var s = off
+            while (s > 0 && (text[s - 1].isLetterOrDigit() || text[s - 1] == '_')) s--
+            file.findElementAt(s)
+        }.filterIsInstance<NavigatablePsiElement>().filter { it.textRange != null }
+        if (targets.isEmpty()) return
+        PsiElementListNavigator.openTargets(
+            e,
+            targets.distinctBy { it.textRange.startOffset }.toTypedArray(),
+            title,
+            "No recursive calls found",
+            null,
+        )
     }
 
     /** 组装单个声明行的 gutter 标记；引用解析失败（无上下文/无引用）返回 null。 */
