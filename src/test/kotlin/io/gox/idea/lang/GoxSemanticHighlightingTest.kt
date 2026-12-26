@@ -7,10 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 语义分级高亮验收：方法名 / 类型名 / 枚举成员 / 三种括号必须各有独立颜色。
+ * 语义分级高亮验收（TS 对齐配色）。
  *
- * 这是针对「除了关键字全是白、括号颜色一样、枚举没区分」反馈的专项测试。
- * 每个断言精确到 token 类型和颜色 key，防止回归成单色。
+ * 颜色分组对齐 IntelliJ 里 TypeScript 的观感（New Dark / New Light 权威值）：
+ *   关键字组（func/type/struct…/内置类型）→ 关键字色；
+ *   函数组（声明/调用）→ 蓝；
+ *   类型组（类型名/结构体名/别名/枚举名）→ 正文色（TS 类名观感）；
+ *   成员组（枚举成员/JSX 属性）→ 字段粉紫；
+ *   JSX 标签 → 组件色；标识符 → 正文色；括号/运算符 → 正文色。
+ * 每个断言精确到 token 类型和颜色 key，防止回归成单色或错组。
  */
 class GoxSemanticHighlightingTest {
 
@@ -155,29 +160,33 @@ class GoxSemanticHighlightingTest {
     }
 
     @Test
-    fun `semantic token kinds map to distinct keys`() {
+    fun `semantic token kinds follow TS-aligned color groups`() {
         val hi = GoxSyntaxHighlighter()
-        // 统一配色后：STRUCT_NAME/TYPE_DECL 与 TYPE_NAME 共用同一 key（类型名同类同色）。
-        val typeNameKey = hi.getTokenHighlights(GoxSyntaxHighlighter.TYPE_NAME).single()
-        assertEquals("结构体名与类型名同色", typeNameKey,
-            hi.getTokenHighlights(GoxSyntaxHighlighter.STRUCT_NAME).single())
-        assertEquals("类型别名与类型名同色", typeNameKey,
-            hi.getTokenHighlights(GoxSyntaxHighlighter.TYPE_DECL).single())
+        fun keyOf(t: IElementType) = hi.getTokenHighlights(t).single()
 
-        val keys = listOf(
-            GoxSyntaxHighlighter.FUNCTION_DECL,
-            GoxSyntaxHighlighter.FUNCTION_CALL,
-            GoxSyntaxHighlighter.FUNCTION_KEYWORD,
-            GoxSyntaxHighlighter.TYPE_KEYWORD,
-            GoxSyntaxHighlighter.TYPE_NAME,
-            GoxSyntaxHighlighter.BUILTIN_TYPE,
-            GoxSyntaxHighlighter.ENUM_NAME,
-            GoxSyntaxHighlighter.ENUM_MEMBER,
-            GoxSyntaxHighlighter.JSX_TAG,
-            GoxSyntaxHighlighter.JSX_ATTRIBUTE,
-            GoxSyntaxHighlighter.IDENTIFIER,
-        ).map { hi.getTokenHighlights(it).single() }
-        assertEquals("各语义类应各自独立配色", keys.size, keys.toSet().size)
+        // ---- 类型组同色（TS 类名观感：声明处与引用处、struct/别名/枚举名一致）----
+        val typeName = keyOf(GoxSyntaxHighlighter.TYPE_NAME)
+        assertEquals("结构体名与类型名同色", typeName, keyOf(GoxSyntaxHighlighter.STRUCT_NAME))
+        assertEquals("类型别名与类型名同色", typeName, keyOf(GoxSyntaxHighlighter.TYPE_DECL))
+        assertEquals("枚举名与类型名同色", typeName, keyOf(GoxSyntaxHighlighter.ENUM_NAME))
+
+        // ---- 关键字组同色：func / type/struct… / 内置类型都落在关键字色 ----
+        val keyword = keyOf(GoxSyntaxHighlighter.KEYWORD)
+        assertEquals(keyword, keyOf(GoxSyntaxHighlighter.FUNCTION_KEYWORD))
+        assertEquals(keyword, keyOf(GoxSyntaxHighlighter.TYPE_KEYWORD))
+        assertEquals(keyword, keyOf(GoxSyntaxHighlighter.BUILTIN_TYPE))
+
+        // ---- 跨组视觉类必须不同 key（关键字/函数/类型/成员/JSX 标签/标识符）----
+        val groups = listOf(
+            keyword,
+            keyOf(GoxSyntaxHighlighter.FUNCTION_DECL),
+            keyOf(GoxSyntaxHighlighter.FUNCTION_CALL),
+            typeName,
+            keyOf(GoxSyntaxHighlighter.ENUM_MEMBER),
+            keyOf(GoxSyntaxHighlighter.JSX_TAG),
+            keyOf(GoxSyntaxHighlighter.IDENTIFIER),
+        )
+        assertEquals("跨颜色组不得共用 key", groups.size, groups.toSet().size)
     }
 
     @Test

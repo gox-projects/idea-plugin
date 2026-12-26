@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GoX 高亮配色对齐 TypeScript — 对比预览</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#1e1f22; color:#bcbec4; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin:0; padding:32px; }
+  h1 { font-size:20px; color:#fff; } h1 small { color:#7a7e85; font-weight:normal; font-size:13px; }
+  .grid { display:flex; gap:24px; flex-wrap:wrap; }
+  .panel { flex:1; min-width:420px; background:#2b2d30; border-radius:10px; padding:0 0 16px; overflow:hidden; }
+  .panel h2 { font-size:14px; margin:0; padding:12px 18px; background:#313438; color:#dfe1e5; }
+  pre { margin:0; padding:16px 18px; font:13px/1.75 "JetBrains Mono", "Cascadia Code", Consolas, monospace; }
+  .legend { padding:0 18px 4px; font-size:12px; color:#7a7e85; }
+  .swatches { display:flex; flex-wrap:wrap; gap:10px; padding:8px 18px 0; }
+  .sw { display:flex; align-items:center; gap:6px; font-size:12px; color:#9da0a8; }
+  .dot { width:12px; height:12px; border-radius:3px; }
+  /* 旧配色（GitHub Dark 风格自定义） */
+  .old .kw { color:#cf8e6d; } .old .str { color:#6aab73; } .old .num { color:#2aacb8; } .old .cmt { color:#7a7e85; }
+  .old .fndecl { color:#79c0ff; } .old .fncall { color:#d2a8ff; } .old .type { color:#7ee787; }
+  .old .builtin { color:#56b6c2; } .old .enumname { color:#ddb0f5; } .old .enummember { color:#e3b341; }
+  .old .jtag { color:#fca5a5; } .old .jattr { color:#93c5fd; }
+  .old .paren { color:#5eead4; } .old .brace { color:#fbbf24; } .old .bracket { color:#f9a8d4; }
+  .old .op { color:#bcbec4; } .old .plain { color:#bcbec4; } .old .const { color:#c77dbb; }
+  /* 新配色（TS New Dark 权威值） */
+  .new .kw, .new .builtin { color:#cf8e6d; } .new .str { color:#6aab73; } .new .num { color:#2aacb8; }
+  .new .cmt { color:#7a7e85; } .new .fndecl, .new .fncall { color:#56a8f5; } .new .type, .new .enumname { color:#bcbec4; }
+  .new .enummember, .new .jattr { color:#c77dbb; } .new .jtag { color:#9c9cff; }
+  .new .paren, .new .brace, .new .bracket, .new .op, .new .plain { color:#bcbec4; }
+  .new .const { color:#c77dbb; }
+  code { white-space:pre; }
+</style>
+</head>
+<body>
+<h1>GoX 高亮配色对齐 TypeScript <small>右 = IntelliJ New Dark 里 TypeScript 的权威配色（来源 intellij-community expUI_darkScheme.xml）</small></h1>
+
+<div class="grid">
+  <div class="panel old">
+    <h2>旧配色（GitHub Dark 风格自定义）</h2>
+    <pre><code><span class="kw">package</span> main
+
+<span class="kw">pub</span> <span class="kw">enum</span> <span class="enumname">color</span> { <span class="enummember">red</span>, <span class="enummember">green</span>, <span class="enummember">blue</span> }
+<span class="kw">type</span> <span class="type">Status</span> <span class="builtin">int</span>
+
+<span class="kw">type</span> <span class="type">Point</span> <span class="kw">struct</span> <span class="brace">{</span> X <span class="builtin">int</span><span class="op">;</span> Y <span class="builtin">int</span> <span class="brace">}</span>
+
+<span class="kw">pub</span> <span class="kw">func</span> <span class="fndecl">greet</span><span class="paren">(</span>name <span class="builtin">string</span><span class="paren">)</span> <span class="builtin">string</span> <span class="brace">{</span>
+    <span class="fncall">println</span><span class="paren">(</span><span class="str">"hi "</span> <span class="op">+</span> name<span class="paren">)</span>
+    <span class="kw">return</span> <span class="op">&lt;</span><span class="jtag">div</span> <span class="jattr">class</span><span class="op">=</span><span class="str">"stat"</span><span class="op">&gt;</span><span class="brace">{</span>name<span class="brace">}</span><span class="op">&lt;/</span><span class="jtag">div</span><span class="op">&gt;</span>
+<span class="brace">}</span>
+
+<span class="kw">func</span> <span class="fndecl">main</span><span class="paren">(</span><span class="paren">)</span> <span class="brace">{</span>
+    p <span class="op">:=</span> <span class="type">Point</span><span class="brace">{</span>X<span class="op">:</span> <span class="num">1</span>, Y<span class="op">:</span> <span class="num">2</span><span class="brace">}</span>
+    <span class="fncall">greet</span><span class="paren">(</span><span class="str">"gox"</span><span class="paren">)</span>
+<span class="brace">}</span></code></pre>
+    <div class="swatches">
+      <span class="sw"><i class="dot" style="background:#79c0ff"></i>函数 #79C0FF</span>
+      <span class="sw"><i class="dot" style="background:#d2a8ff"></i>调用 #D2A8FF</span>
+      <span class="sw"><i class="dot" style="background:#7ee787"></i>类型 #7EE787</span>
+      <span class="sw"><i class="dot" style="background:#56b6c2"></i>内置 #56B6C2</span>
+      <span class="sw"><i class="dot" style="background:#ddb0f5"></i>枚举名 #DDB0F5</span>
+      <span class="sw"><i class="dot" style="background:#e3b341"></i>枚举成员 #E3B341</span>
+      <span class="sw"><i class="dot" style="background:#5eead4"></i>() #5EEAD4</span>
+      <span class="sw"><i class="dot" style="background:#fbbf24"></i>{} #FBBF24</span>
+      <span class="sw"><i class="dot" style="background:#f9a8d4"></i>[] #F9A8D4</span>
+    </div>
+  </div>
+
+  <div class="panel new">
+    <h2>新配色（TypeScript · New Dark 对齐）</h2>
+    <pre><code><span class="kw">package</span> main
+
+<span class="kw">pub</span> <span class="kw">enum</span> <span class="enumname">color</span> { <span class="enummember">red</span>, <span class="enummember">green</span>, <span class="enummember">blue</span> }
+<span class="kw">type</span> <span class="type">Status</span> <span class="builtin">int</span>
+
+<span class="kw">type</span> <span class="type">Point</span> <span class="kw">struct</span> <span class="brace">{</span> X <span class="builtin">int</span><span class="op">;</span> Y <span class="builtin">int</span> <span class="brace">}</span>
+
+<span class="kw">pub</span> <span class="kw">func</span> <span class="fndecl">greet</span><span class="paren">(</span>name <span class="builtin">string</span><span class="paren">)</span> <span class="builtin">string</span> <span class="brace">{</span>
+    <span class="fncall">println</span><span class="paren">(</span><span class="str">"hi "</span> <span class="op">+</span> name<span class="paren">)</span>
+    <span class="kw">return</span> <span class="op">&lt;</span><span class="jtag">div</span> <span class="jattr">class</span><span class="op">=</span><span class="str">"stat"</span><span class="op">&gt;</span><span class="brace">{</span>name<span class="brace">}</span><span class="op">&lt;/</span><span class="jtag">div</span><span class="op">&gt;</span>
+<span class="brace">}</span>
+
+<span class="kw">func</span> <span class="fndecl">main</span><span class="paren">(</span><span class="paren">)</span> <span class="brace">{</span>
+    p <span class="op">:=</span> <span class="type">Point</span><span class="brace">{</span>X<span class="op">:</span> <span class="num">1</span>, Y<span class="op">:</span> <span class="num">2</span><span class="brace">}</span>
+    <span class="fncall">greet</span><span class="paren">(</span><span class="str">"gox"</span><span class="paren">)</span>
+<span class="brace">}</span></code></pre>
+    <div class="swatches">
+      <span class="sw"><i class="dot" style="background:#cf8e6d"></i>关键字/内置类型 #CF8E6D</span>
+      <span class="sw"><i class="dot" style="background:#56a8f5"></i>函数/调用 #56A8F5</span>
+      <span class="sw"><i class="dot" style="background:#6aab73"></i>字符串 #6AAB73</span>
+      <span class="sw"><i class="dot" style="background:#2aacb8"></i>数字 #2AACB8</span>
+      <span class="sw"><i class="dot" style="background:#c77dbb"></i>字段/枚举成员 #C77DBB</span>
+      <span class="sw"><i class="dot" style="background:#9c9cff"></i>JSX 标签 #9C9CFF</span>
+      <span class="sw"><i class="dot" style="background:#7a7e85"></i>注释 #7A7E85</span>
+      <span class="sw"><i class="dot" style="background:#bcbec4"></i>类型名/括号/正文 #BCBEC4</span>
+    </div>
+  </div>
+</div>
+
+<p class="legend">变化要点：关键字（含 <b>func / type / string / int</b>）统一 TS 橙色；函数声明与调用统一 TS 蓝；类型名回归 TS 的正文色观感；枚举成员/JSX 属性用 TS 字段粉紫；JSX 标签用 TS 组件色；三种括号从青/琥珀/粉回归正文色。全部委托平台标准 key，明暗主题自动适配。</p>
+</body>
+</html>

@@ -16,8 +16,14 @@ import java.awt.Font
  * 原生提供——这里用 GoxLexer 的分类实现着色，与 JNI 语义高亮 annotator 互补。
  *
  * 除基础 token（关键字/字符串/注释/数字/常量/运算符）外，还提供语义分级：
- * 函数声明、函数调用、类型名、枚举名、枚举成员各自独立配色；三种括号
- * （小/中/大）也用主题感知的独立颜色，避免"除了关键字全是白"的观感。
+ * 函数声明、函数调用、类型名、枚举名、枚举成员各自独立配色。
+ *
+ * 配色对齐 IntelliJ 里 TypeScript 的观感（来源：intellij-community 的
+ * expUI_darkScheme.xml / expUI_lightScheme.xml，即 New Dark / New Light 的
+ * DEFAULT_* 与 JS.* 权威值）：关键字橙、字符串绿、数字青、注释灰、函数蓝、
+ * 字段/常量粉紫、类型名与括号跟随正文色。实现上全部委托平台标准
+ * DefaultLanguageHighlighterColors（主题切换自动适配），仅 JSX 标签因平台
+ * 无对应标准 key 而沿用 JS.JSX_CLIENT_COMPONENT 的明暗双值。
  */
 class GoxSyntaxHighlighter : SyntaxHighlighter {
 
@@ -71,9 +77,9 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
         val OPERATOR_KEY = key("GX_OPERATION", DefaultColors.OPERATION_SIGN)
 
         /**
-         * 语义 key 用主题感知的显式默认色（JBColor 明暗各一套），
-         * 保证在不同主题下三类名字、三种括号都能一眼区分；
-         * 用户仍可在 Settings | Editor | Color Scheme | GoX 中覆盖。
+         * TS 对齐配色（见类注释）：除 JSX 标签外全部委托平台标准 key——
+         * 平台的 DEFAULT_* 值本身就是 JetBrains TS 的 New Dark/New Light 权威
+         * 配色，用户仍可在 Settings | Editor | Color Scheme | GoX 中覆盖。
          */
         private fun coloredKey(name: String, light: Int, dark: Int): TextAttributesKey =
             TextAttributesKey.createTextAttributesKey(
@@ -81,26 +87,27 @@ class GoxSyntaxHighlighter : SyntaxHighlighter {
                 TextAttributes(JBColor(Color(light), Color(dark)), null, null, null, Font.PLAIN)
             )
 
-        val FUNCTION_DECL_KEY = coloredKey("GX_FUNCTION_DECL", 0x0550AE, 0x79C0FF)  // 蓝：函数/方法声明（名字）
-        val FUNCTION_CALL_KEY = coloredKey("GX_FUNCTION_CALL", 0x8250DF, 0xD2A8FF)  // 紫：函数/方法调用
-        // 函数关键字 func：独立语义类，蓝系但比函数声明名更亮，跨所有位置同色。
-        val FUNCTION_KEYWORD_KEY = coloredKey("GX_FUNCTION_KEYWORD", 0x0550AE, 0x79C0FF)
-        // 类型关键字 type/struct/interface/map/chan：独立语义类，青系，跨所有位置同色。
-        val TYPE_KEYWORD_KEY = coloredKey("GX_TYPE_KEYWORD", 0x0F766E, 0x2DD4BF)
-        // 类型名统一色：声明处与引用处、结构体名与别名，全部同色（同类同色）。
+        val FUNCTION_DECL_KEY = key("GX_FUNCTION_DECL", DefaultColors.FUNCTION_DECLARATION)      // 蓝：函数/方法声明名
+        val FUNCTION_CALL_KEY = key("GX_FUNCTION_CALL", DefaultColors.FUNCTION_CALL)             // 蓝：函数/方法调用
+        // func / type/struct/interface/map/chan / 内置类型：TS 里 function、type、
+        // interface、string、number 等全部按关键字（橙）着色，与流程关键字同类同色。
+        val FUNCTION_KEYWORD_KEY = KEYWORD_KEY
+        val TYPE_KEYWORD_KEY = KEYWORD_KEY
+        val BUILTIN_TYPE_KEY = KEYWORD_KEY
+        // 类型名统一色：TS 类名/枚举名是正文色（CLASS_REFERENCE），声明处与引用处同色。
         // 三者共用同一个 key 值，颜色一致；保留三个名字仅为兼容已有 token 常量。
-        val TYPE_NAME_KEY = coloredKey("GX_TYPE_NAME", 0x1A7F37, 0x7EE787)          // 绿：所有类型名（声明+引用）
-        val BUILTIN_TYPE_KEY = coloredKey("GX_BUILTIN_TYPE", 0x0086B3, 0x56B6C2)    // 蓝青：内置类型(string/int…)
+        val TYPE_NAME_KEY = key("GX_TYPE_NAME", DefaultColors.CLASS_REFERENCE)
         val STRUCT_NAME_KEY = TYPE_NAME_KEY                                          // 结构体名 → 统一类型名色
         val TYPE_DECL_KEY = TYPE_NAME_KEY                                            // 类型声明别名 → 统一类型名色
-        val ENUM_NAME_KEY = coloredKey("GX_ENUM_NAME", 0x7E30A1, 0xDDB0F5)          // 紫粉：枚举名
-        val ENUM_MEMBER_KEY = coloredKey("GX_ENUM_MEMBER", 0x9A6700, 0xE3B341)      // 橙棕：枚举成员
-        val JSX_TAG_KEY = coloredKey("GX_JSX_TAG", 0xB91C1C, 0xFCA5A5)              // 红：JSX 标签
-        val JSX_ATTRIBUTE_KEY = coloredKey("GX_JSX_ATTRIBUTE", 0x1D4ED8, 0x93C5FD)  // 蓝：JSX 属性
-        // 三种括号保留独立色（纯词法判定，零成本；用户说卡可去掉，但这里不产生卡顿）
-        val PAREN_KEY = coloredKey("GX_PAREN", 0x0F766E, 0x5EEAD4)                  // 青
-        val BRACE_KEY = coloredKey("GX_BRACE", 0xB45309, 0xFBBF24)                  // 琥珀
-        val BRACKET_KEY = coloredKey("GX_BRACKET", 0xBE185D, 0xF9A8D4)              // 粉
+        val ENUM_NAME_KEY = TYPE_NAME_KEY                                            // 枚举名 → TS 类名观感（正文色）
+        val ENUM_MEMBER_KEY = key("GX_ENUM_MEMBER", DefaultColors.INSTANCE_FIELD)    // 粉紫：枚举成员（TS 字段观感）
+        // JSX 标签：平台无对应标准 key，沿用 JS.JSX_CLIENT_COMPONENT 的权威值。
+        val JSX_TAG_KEY = coloredKey("GX_JSX_TAG", 0xAD6339, 0x9C9CFF)
+        val JSX_ATTRIBUTE_KEY = key("GX_JSX_ATTRIBUTE", DefaultColors.INSTANCE_FIELD) // TS JSX 属性偏字段色
+        // 括号/运算符：TS 观感是正文色，不再单独着色。
+        val PAREN_KEY = key("GX_PAREN", DefaultColors.PARENTHESES)
+        val BRACE_KEY = key("GX_BRACE", DefaultColors.BRACES)
+        val BRACKET_KEY = key("GX_BRACKET", DefaultColors.BRACKETS)
 
         private val EMPTY: Array<TextAttributesKey> = TextAttributesKey.EMPTY_ARRAY
 

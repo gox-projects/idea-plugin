@@ -50,9 +50,26 @@ class GoxHighlightingSpecTest {
             assertEquals("$token 应恰好映射 1 个主题属性: $keys", 1, keys.size)
             assertEquals("$token 主题属性错误", key, keys.single())
         }
-        // 不同 token 不能共用同一个 key（否则关键字/字符串会同色）
-        val allKeys = expected.map { highlighter.getTokenHighlights(it.first).single() }
-        assertEquals("每种 token 应使用独立主题属性", allKeys.size, allKeys.toSet().size)
+        // TS 对齐分组：同组 token 共用 key（关键字组 KEYWORD/BUILTIN_TYPE 等），
+        // 跨组不得共用（否则关键字/字符串会同色）。每组取一个代表断言互异。
+        val representatives = listOf(
+            GoxSyntaxHighlighter.KEYWORD,
+            GoxSyntaxHighlighter.CONSTANT,
+            GoxSyntaxHighlighter.IDENTIFIER,
+            GoxSyntaxHighlighter.FUNCTION_DECL,
+            GoxSyntaxHighlighter.FUNCTION_CALL,
+            GoxSyntaxHighlighter.TYPE_NAME,
+            GoxSyntaxHighlighter.ENUM_MEMBER,
+            GoxSyntaxHighlighter.STRING,
+            GoxSyntaxHighlighter.NUMBER,
+            GoxSyntaxHighlighter.LINE_COMMENT,
+            GoxSyntaxHighlighter.BLOCK_COMMENT,
+            GoxSyntaxHighlighter.PAREN,
+            GoxSyntaxHighlighter.BRACE,
+            GoxSyntaxHighlighter.BRACKET,
+            GoxSyntaxHighlighter.OPERATOR,
+        ).map { highlighter.getTokenHighlights(it).single() }
+        assertEquals("跨组 token 不得共用 key", representatives.size, representatives.toSet().size)
     }
 
     @Test
