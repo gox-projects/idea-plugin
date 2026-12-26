@@ -235,11 +235,89 @@ class GoxFeaturePlatformTest : BasePlatformTestCase() {
         if (items != null) {
             val names = items.mapNotNull { it.lookupString }
             assertTrue("Greet should be suggested by prefix 'Gre', got: $names", names.contains("Greet"))
-        } else {
+            // 负向（对齐 intellij-rust checkNotContainsCompletion）：
+            // 前缀 'Gre' 不匹配的符号不得出现在结果里。
             assertTrue(
-                "prefix completion should suggest or auto-insert Greet",
-                myFixture.getDocument(myFixture.file).text.contains("Greet"),
+                "prefix 'Gre' should not surface unrelated members, got: $names",
+                names.none { it == "DoWork" || it == "Println" || it == "Thing" },
+            )
+        } else {
+            // 前缀过滤后唯一候选被自动插入：文档精确等于 after（doSingleCompletion 形态）
+            val doc = myFixture.getDocument(myFixture.file).text
+            assertTrue(
+                "single prefix completion should auto-insert exactly 'Greet', got: $doc",
+                doc.contains("Greet") && !doc.contains("DoWork") && !doc.contains("Println"),
             )
         }
+    }
+
+    // ---- 7d) doSingleCompletion 式精确断言（对齐 intellij-rust：唯一候选自动
+    //          插入后，文档精确等于期望文本）----
+
+    fun testSingleCompletionExactDocumentText() {
+        openFeature("feature/completion/Single.gx")
+        myFixture.complete(CompletionType.BASIC)
+        // after = golden 去掉 <caret> 标记，b.Do → b.DoWork
+        val expected = java.nio.file.Files.readString(
+            java.nio.file.Path.of("src/test/testData/feature/completion/Single.gx"),
+        ).replace("<caret>", "").replace("b.Do\n", "b.DoWork\n")
+        assertEquals(
+            "single completion should insert exactly 'DoWork'",
+            expected,
+            myFixture.getDocument(myFixture.file).text,
+        )
+    }
+
+    // ---- 7e) 负向：未知 receiver 不得吐 std 成员（兜底不越界）----
+    // intellij-rust 的 checkNoCompletion / checkNotContainsCompletion 形态。
+    // zzz. 三级兜底全部 miss 后走符号表+关键字：本文件符号允许出现（与
+    // goxlsp.CompleteAt 回退语义一致），但 std 包成员绝不允许混入。
+
+    fun testUnknownReceiverDoesNotSuggestMembers() {
+        openFeature("feature/completion/Unknown.gx")
+        myFixture.complete(CompletionType.BASIC)
+        val items = myFixture.lookupElements
+        val names = items?.mapNotNull { it.lookupString } ?: emptyList()
+        assertTrue(
+            "fallback should still offer document symbols/keywords, got: $names",
+            names.contains("func") && names.contains("zzz"),
+        )
+        assertTrue(
+            "unknown receiver must not suggest std members, got: $names",
+            names.none { it == "Println" || it == "println" || it == "Sprintf" || it == "Contains" },
+        )
+    }
+
+    // ---- 7f) 负向：已敲前缀只出匹配的 std 成员（前缀过滤生效）----
+
+    fun testTypedStdPrefixFiltersNonMatchingMembers() {
+        openFeature("feature/completion/StdPrefix.gx")
+        myFixture.complete(CompletionType.BASIC)
+        val items = myFixture.lookupElements
+        assertNotNull("fmt.P should produce lookup items", items)
+        val names = items!!.mapNotNull { it.lookupString }
+        assertTrue("fmt.P should include Println, got: $names", names.contains("Println"))
+        // fixture 的 matcher 是 contains 型（含 'P' 的成员如 Sprintf 会保留，
+        // 与真实 UI 的前缀高亮一致）；负向锚定到与 'P' 完全无关的成员。
+        assertTrue(
+            "prefix 'P' should filter out unrelated std members, got: $names",
+            names.none { it == "Errorf" || it == "Stringer" || it == "Scan" },
+        )
+    }
+
+    // ---- 7g) 负向：点号成员上下文不掺关键字（对齐 goxlsp「只列成员避免噪音」）----
+
+    fun testDotContextDoesNotMixKeywords() {
+        openFeature("feature/completion/Completion.gx")
+        myFixture.complete(CompletionType.BASIC)
+        val items = myFixture.lookupElements
+        if (items != null) {
+            val names = items.mapNotNull { it.lookupString }
+            assertTrue(
+                "member context should not mix keywords, got: $names",
+                names.none { it == "func" || it == "var" || it == "return" },
+            )
+        }
+        // lookupElements 为 null = 唯一候选已自动插入，同样证明没掺噪音
     }
 }

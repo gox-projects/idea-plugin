@@ -28,6 +28,9 @@ public final class RemoteCompletionContributor extends CompletionContributor {
                 ctx.getSnapshotId(), ctx.getDocumentVersion(),
                 parameters.getOffset(), uri);
         for (SemanticRpcClient.CompletionItem item : items) {
+            if (!result.getPrefixMatcher().prefixMatches(item.label)) {
+                continue;
+            }
             result.addElement(LookupElementBuilder.create(item.label)
                     .withPresentableText(item.label)
                     .withTypeText(item.detail, true));
