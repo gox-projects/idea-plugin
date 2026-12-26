@@ -88,20 +88,30 @@ func main() {
     @Test
     fun `format reformats jsx and go fragments`() {
         assertTrue("native available", GxNativeBridge.available)
-        // 含 JSX 的乱格式源码：JSX 子元素逐行缩进，Go 片段也按花括号层级缩进
-        val jsx = "package ui\nfunc view() any {\nreturn <div><span>hi</span></div>\nif true {\nx:=1\n}\n}\n"
+        // —— GX：JSX 区域按统一规则重排（对齐 core 最新语义：JSX 对齐 Prettier，Go 片段仅保序规范化）——
+        // 用例与 gox-core pkg/gxcore format_test.go 的权威样例保持一致
+        val jsx = "package ui\nfunc view() any {\nreturn <div><span>hi</span></div>\n}\n"
         val r = GxNativeBridge.format(jsx)
         assertNotNull("format result non-null", r)
         assertTrue("jsx changed", r!!.changed)
         assertTrue("children indented", r.text.contains("    <span>hi</span>"))
-        // Go 片段也被格式化：return/if 一级 4 空格，x:=1 二级 8 空格
-        assertTrue("go return indented", r.text.contains("    return "))
-        assertTrue("go if indented", r.text.contains("    if true {"))
-        assertTrue("go body indented", r.text.contains("        x:=1"))
         // 幂等：二次格式化不再变化
         val r2 = GxNativeBridge.format(r.text)
         assertNotNull(r2)
         assertTrue("format idempotent", !r2!!.changed)
+
+        // —— 纯 Go：FormatGo 走标准 gofmt（tab 缩进），对齐 gox-core FormatGoFacade 样例 ——
+        val goSrc = "package main\nfunc main(){\nx:=1\nif x>0{\nx++\n}\n}\n"
+        val g = GxNativeBridge.formatGo(goSrc)
+        assertNotNull("formatGo result non-null", g)
+        assertTrue(
+            "formatGo uses gofmt (tab indent)",
+            g!!.text.contains("\tx := 1") && g.text.contains("\t\tx++"),
+        )
+        // gofmt 幂等
+        val g2 = GxNativeBridge.formatGo(g.text)
+        assertNotNull(g2)
+        assertTrue("formatGo idempotent", !g2!!.changed)
     }
 
     @Test

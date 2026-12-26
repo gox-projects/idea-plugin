@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+var x = 100
+pub func Greet(name string) string { return fmt.Sprintf("Hi %s", name) }
+func main() {
+    let y = Greet("world")
+    fmt.Println(y)
+}

@@ -1,0 +1,10 @@
+package app
+
+pub type Thing int
+
+pub func (t Thing) DoWork() {}
+
+func run() {
+    var b Thing
+    b.<caret>
+}
